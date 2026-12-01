@@ -1,0 +1,93 @@
+"""Полный прогон синхронизации на фейковом FPL API в режиме DRY_RUN."""
+
+import random
+
+from fpl_sync import fpl, sync
+from fpl_sync.compute import round_robin
+from fpl_sync.roster import Roster
+
+GWS_DONE = 13
+
+
+def _fake_world(monkeypatch):
+    rnd = random.Random(7)
+    ids_a = list(range(1001, 1021))   # A-1, есть League_ID → «реальные» матчи
+    ids_b = list(range(2001, 2019))   # B-1, без League_ID → запасной календарь
+    ids = ids_a + ids_b
+    roster = Roster(entry_ids=ids, league_of={**{e: "A-1" for e in ids_a}, **{e: "B-1" for e in ids_b}},
+                    fpl_league_id={"A-1": 555})
+    pts = {e: {gw: rnd.randint(20, 110) for gw in range(1, GWS_DONE + 1)} for e in ids}
+
+    events = [{"id": gw, "deadline_time": f"2026-{8 + (gw - 1) // 5:02d}-{1 + (gw - 1) % 5 * 5:02d}T10:00:00Z",
+               "finished": gw <= GWS_DONE, "data_checked": gw <= GWS_DONE,
+               "is_current": gw == GWS_DONE, "is_next": gw == GWS_DONE + 1} for gw in range(1, 39)]
+    boot = {"events": events, "elements": [{"id": 1, "web_name": "Haaland"}, {"id": 2, "web_name": "Salah"}]}
+
+    monkeypatch.setattr(sync, "load_roster", lambda url: roster)
+    monkeypatch.setattr(fpl, "bootstrap", lambda: boot)
+    monkeypatch.setattr(fpl, "entry", lambda e: {"player_first_name": "Имя", "player_last_name": str(e),
+                                                 "name": f"Team {e}", "summary_overall_rank": e * 10})
+    monkeypatch.setattr(fpl, "entry_history", lambda e: {
+        "current": [{"event": gw, "points": p + 4 * (gw == 3), "event_transfers_cost": 4 * (gw == 3),
+                     "points_on_bench": 5, "total_points": 0, "overall_rank": 1, "value": 1003}
+                    for gw, p in pts[e].items()],
+        "chips": [{"name": "wildcard", "event": 4}],
+    })
+    monkeypatch.setattr(fpl, "entry_picks", lambda e, gw: {"picks": [{"element": 1 if e % 3 else 2, "is_captain": True}]})
+
+    def h2h(league_id):
+        return [{"gw": gw, "a": a, "b": b,
+                 "pa": pts[a].get(gw), "pb": pts[b].get(gw)}
+                for gw, pairs in round_robin(ids_a).items() for a, b in pairs]
+    monkeypatch.setattr(fpl, "h2h_matches", h2h)
+    return ids
+
+
+def test_full_sync_dry_run(monkeypatch):
+    ids = _fake_world(monkeypatch)
+    monkeypatch.setenv("DRY_RUN", "1")
+    monkeypatch.setenv("ROSTER_CSV_URL", "https://example.invalid/roster.csv")
+
+    from fpl_sync.config import load_config
+    from fpl_sync.supabase_rest import Supabase
+
+    cfg = load_config()
+    db = Supabase("", "", dry_run=True)
+    captured = {}
+    orig = db.upsert
+
+    def spy(table, rows, on_conflict, ignore_duplicates=False):
+        captured.setdefault(table, []).extend(rows)
+        orig(table, rows, on_conflict, ignore_duplicates)
+    db.upsert = spy
+
+    errors = []
+    summary = sync._sync(cfg, db, errors)
+
+    assert errors == []
+    assert summary["season"] == "2026-27" and summary["last_checked_gw"] == GWS_DONE
+    assert len(captured["managers"]) == len(ids)
+    assert len(captured["season_entries"]) == len(ids)
+    assert len(captured["gw_scores"]) == len(ids) * GWS_DONE
+    assert {r["slug"] for r in captured["leagues"]} == {"a-1", "b-1"}
+
+    # Позиции в каждой лиге — 1..N без дыр
+    for slug, n in (("a-1", 20), ("b-1", 18)):
+        pos = sorted(r["league_position"] for r in captured["season_entries"] if r["league_slug"] == slug)
+        assert pos == list(range(1, n + 1))
+
+    # Штраф за трансферы вычтен
+    gw3 = next(r for r in captured["gw_scores"] if r["gw"] == 3)
+    assert gw3["points"] == gw3["gross_points"] - 4
+
+    # Лента и пресс-конференция за последний закрытый тур
+    kinds = {p["kind"] for p in captured["feed_posts"]}
+    assert {"gw_summary", "press_conference"} <= kinds
+    summary_post = next(p for p in captured["feed_posts"] if p["kind"] == "gw_summary")
+    assert summary_post["payload"]["most_captained"] == "Haaland"
+    assert captured["press_questions"] and captured["press_conferences"]
+
+    # Никаких приватных полей нигде
+    for rows in captured.values():
+        for r in rows:
+            assert not {"phone_number", "payment_status", "pin"} & set(r)
