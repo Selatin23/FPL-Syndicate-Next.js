@@ -47,10 +47,11 @@ async function managersByIds(ids: Iterable<number | null | undefined>): Promise<
 // Лента
 // ---------------------------------------------------------------------------
 
-export type FeedFilter = 'all' | 'results' | 'press' | 'squid';
+export type FeedFilter = 'all' | 'community' | 'results' | 'press' | 'squid';
 
 export const FEED_FILTERS: { id: FeedFilter; label: string; kinds?: FeedKind[] }[] = [
   { id: 'all', label: 'Все' },
+  { id: 'community', label: 'Посты менеджеров', kinds: ['manager_post'] },
   { id: 'results', label: 'Итоги тура', kinds: ['gw_summary', 'h2h_rout', 'league_leader'] },
   { id: 'press', label: 'Пресс-конференции', kinds: ['press_conference'] },
   { id: 'squid', label: 'Кальмар', kinds: ['squid_update', 'squid_winner'] },

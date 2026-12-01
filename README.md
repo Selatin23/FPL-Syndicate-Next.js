@@ -4,15 +4,15 @@
 
 ```
 FPL API ─┐
-         ├─► cron/ (GitHub Actions, раз в час) ──service_role──► Supabase ◄──anon, только SELECT── Next.js (сайт)
+         ├─► cron/ (GitHub Actions, раз в час) ──service_role──► Supabase ◄──anon, только SELECT── Next.js (публичные страницы)
 data/    ┘                                                          ▲
-roster.csv (состав)                                                     │ service_role, на сервере
-                                                   Streamlit-кабинет (закрытый): ответы на пресс-конференции
+roster.csv (состав)                                                     │ service_role, только сервер Next.js
+                                                   Кабинет /cabinet: вход по PIN, ответы, посты, лайки, bio
 ```
 
-- Сайт **только читает** Supabase с публичным anon-ключом. RLS разрешает anon лишь `SELECT`.
-- Пишет данные **только cron-скрипт** с service_role-ключом из секретов GitHub Actions.
-- Закрытый Streamlit-кабинет наружу ничего не отдаёт; в Supabase он пишет только ответы на пресс-конференции и bio менеджера.
+- Публичные страницы **только читают** Supabase с anon-ключом. RLS разрешает anon лишь `SELECT`.
+- Данные FPL пишет **cron-скрипт** с service_role-ключом из секретов GitHub Actions.
+- Личный кабинет (`/cabinet`) пишет ответы на пресс-конференции, посты, лайки и bio с сервера Next.js ключом `SUPABASE_SERVICE_ROLE_KEY` (env Vercel, не `NEXT_PUBLIC_`). Подробно и шаги подключения — `docs/cabinet.md`. Streamlit больше не используется.
 
 ## Структура
 
@@ -27,6 +27,7 @@ roster.csv (состав)                                                     �
 | `app/`, `components/`, `lib/` | Сайт на Next.js (App Router): лента, лиги, профили, турниры |
 | `lib/source.ts` | Выбор источника: Supabase (anon, только SELECT) или демо-данные |
 | `lib/mock.ts` | Демо-данные в формате таблиц Supabase |
+| `app/cabinet/`, `lib/cabinet/` | Личный кабинет: вход по PIN, серверные действия, данные FPL |
 
 ## Запуск
 
@@ -53,7 +54,7 @@ npm run build      # production-сборка
 - Без переменных окружения сайт работает на **демо-данных** и показывает плашку «Демо-данные».
 - Чтобы подключить Supabase, заполни в `.env` (локально) или в настройках хостинга `NEXT_PUBLIC_SUPABASE_URL` и `NEXT_PUBLIC_SUPABASE_ANON_KEY`. Сайт переключится на базу сам, как только схема применена и cron записал текущий сезон. Если схема ещё не применена или сезон пуст — снова демо-данные.
 - Все запросы к Supabase идут с сервера Next.js, ответы кэшируются на 5 минут (cron обновляет данные раз в час).
-- Сайт ничего не пишет: лайки и комментарии только отображаются.
+- Пишет только кабинет, и только с сервера: см. `docs/cabinet.md`.
 - Деплой: Vercel (Root Directory — корень репозитория), переменные — в Project Settings → Environment Variables.
 
 ## Безопасность

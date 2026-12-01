@@ -170,7 +170,8 @@ export type FeedKind =
   | 'squid_winner'
   | 'league_leader'
   | 'press_conference'
-  | 'announcement';
+  | 'announcement'
+  | 'manager_post';
 
 export interface FeedPost {
   id: string;
