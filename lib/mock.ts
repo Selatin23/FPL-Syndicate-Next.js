@@ -10,7 +10,7 @@ import type {
   Achievement, ChipUsed, CupEntry, FeedPost, Gameweek, GwScore, H2HMatch, League, Manager,
   Db, PressConference, PressQuestion, Season, SeasonEntry, SquidCycle, SquidPlayer,
 } from './types';
-import { initialsOf } from './format';
+import { initialsOf, plural } from './format';
 
 const SEASON = '2026-27';
 const CURRENT_GW = 13;
@@ -355,6 +355,48 @@ function build(now: number): Db {
       hoursAgo: age + 2,
     });
   }
+  // --- Анонс следующего тура и дерби с голосованием (как build_preview_feed в cron) ----
+  const nextGw = CURRENT_GW + 1;
+  const side = (id: number) => {
+    const e = entries.find((x) => x.entry_id === id)!;
+    return { entry_id: id, team: m(id).team_name, manager: m(id).manager_name, position: e.league_position, h2h_points: e.h2h_points, form: e.form };
+  };
+  const label = (pa: number, pb: number, ha: number, hb: number) => {
+    const lo = Math.min(pa, pb), hi = Math.max(pa, pb);
+    if (lo === 1 && hi === 2) return 'Битва за первое место';
+    if (lo === 1) return `Лидер против №${hi}`;
+    if (hi <= 3) return 'Битва за призовую тройку';
+    if (ha === hb) return 'Равные по очкам';
+    return hi - lo === 1 ? 'Соседи по таблице' : 'Матч тура';
+  };
+  const hot = matches.filter((x) => x.gw === nextGw).map((x) => {
+    const a = side(x.entry_1), b = side(x.entry_2);
+    const tier = LEAGUES.findIndex((l) => l[1] === x.league_slug) + 1;
+    const lo = Math.min(a.position!, b.position!), hi = Math.max(a.position!, b.position!);
+    const score = 3 * (PER_LEAGUE + 1 - hi) + (PER_LEAGUE + 1 - lo) - 2 * Math.abs(a.h2h_points - b.h2h_points) + (10 - tier);
+    return { slug: x.league_slug, a, b, score, label: label(a.position!, b.position!, a.h2h_points, b.h2h_points) };
+  }).sort((x, y) => y.score - x.score);
+  const oneLeague = (limit: number) => hot.filter((h, i) => hot.findIndex((x) => x.slug === h.slug) === i).slice(0, limit);
+  const recent = managers.map((x) => [x.entry_id, pts.get(x.entry_id)!.slice(-3).reduce((a, b) => a + b, 0)] as const)
+    .reduce((a, b) => (b[1] > a[1] ? b : a));
+  const nextDeadlineIso = new Date(now + 3 * 24 * HOUR).toISOString();
+  post({
+    id: `mock-preview-${nextGw}`, gw: nextGw, kind: 'gw_preview', title: `Анонс GW${nextGw}`,
+    body: `${hot.length} ${plural(hot.length, 'матч', 'матча', 'матчей')} H2H в ${LEAGUES.length} лигах. Успейте сделать замены до дедлайна.`,
+    payload: {
+      deadline: nextDeadlineIso, matches_count: hot.length,
+      matches: oneLeague(5).map((h) => ({ league_slug: h.slug, league: leagueName(h.slug), label: h.label, a: h.a, b: h.b })),
+      in_form: { entry_id: recent[0], team: m(recent[0]).team_name, manager: m(recent[0]).manager_name, points: recent[1] },
+    },
+    hoursAgo: 0.2,
+  });
+  oneLeague(2).forEach((h, i) => post({
+    id: `mock-derby-${nextGw}-${h.slug}`, gw: nextGw, kind: 'derby', title: `Дерби тура · ${h.label}`, league_slug: h.slug,
+    body: `${h.a.team} (№${h.a.position}) — ${h.b.team} (№${h.b.position}), лига ${leagueName(h.slug)}. Кто выиграет?`,
+    payload: { label: h.label, league: leagueName(h.slug), a: h.a, b: h.b, poll: { options: ['a', 'draw', 'b'], closes_at: nextDeadlineIso } },
+    hoursAgo: 0.3 + i * 0.1, // анонс тура — сверху, дерби под ним
+  }));
+
   posts.sort((a, b) => b.published_at.localeCompare(a.published_at));
 
   return {

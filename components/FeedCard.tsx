@@ -1,9 +1,11 @@
 import Link from 'next/link';
 import type { FeedItem } from '@/lib/data';
 import type { Manager } from '@/lib/types';
-import { fmtDec, fmtInt, fmtTenge, leagueDisplayName, plural, timeAgo } from '@/lib/format';
+import { fmtDeadline, fmtDec, fmtInt, fmtTenge, leagueDisplayName, plural, timeAgo, timeLeft } from '@/lib/format';
 import { Avatar } from './Avatar';
-import { CommentIcon, HeartIcon, MicIcon, SquidIcon } from './Icons';
+import { ClockIcon, CommentIcon, HeartIcon, MicIcon, SquidIcon } from './Icons';
+import { FormBadges } from './FormBadges';
+import { PollVote } from './PollVote';
 import { PressChat } from './PressChat';
 import { ShareButton } from './ShareButton';
 import { LikeButton } from './LikeButton';
@@ -17,7 +19,32 @@ const KIND_LABEL: Record<string, string> = {
   press_conference: 'Пресс-конференция',
   announcement: 'Объявление',
   manager_post: 'Пост',
+  gw_preview: 'Анонс',
+  derby: 'Дерби',
 };
+
+/** Сторона матча в анонсе: { entry_id, team, manager, position, h2h_points, form }. */
+interface PreviewSide {
+  entry_id: number;
+  team: string;
+  manager: string;
+  position: number | null;
+  h2h_points: number | null;
+  form: string | null;
+}
+
+function previewSide(v: unknown): PreviewSide | null {
+  if (!v || typeof v !== 'object') return null;
+  const o = v as Record<string, unknown>;
+  const id = Number(o.entry_id);
+  if (!Number.isFinite(id)) return null;
+  return {
+    entry_id: id, team: s(o.team), manager: s(o.manager),
+    position: o.position == null ? null : Number(o.position),
+    h2h_points: o.h2h_points == null ? null : Number(o.h2h_points),
+    form: o.form == null ? null : s(o.form),
+  };
+}
 
 const n = (v: unknown) => (typeof v === 'number' ? v : Number(v));
 const s = (v: unknown) => (v == null ? '' : String(v));
@@ -76,6 +103,87 @@ export function FeedCard({ item, now }: { item: FeedItem; now: number }) {
         <Actions item={item} />
       </article>
     );
+  }
+
+  // --- Анонс тура: дедлайн и главные матчи ------------------------------------
+  if (post.kind === 'gw_preview') {
+    const matches = Array.isArray(p.matches) ? p.matches : [];
+    const inForm = previewSide(p.in_form);
+    const formManager = inForm ? m(inForm.entry_id) : undefined;
+    const left = timeLeft(s(p.deadline) || null, now);
+    return (
+      <article className="card">
+        <SyndicateHead title="Синдикат" sub={`анонс · ${when}`} tag={KIND_LABEL[post.kind]} />
+        <div className="panel">
+          <div className="kicker">GW{post.gw} · АНОНС ТУРА</div>
+          <div className="deadline">
+            <span>
+              <span className="meta">Дедлайн</span><br />
+              <span className="deadline-date">{fmtDeadline(s(p.deadline))}</span>
+            </span>
+            {left && <span className="meta"><ClockIcon size={14} /> {left}</span>}
+          </div>
+          {matches.length > 0 && (
+            <div className="hot" aria-label="Главные матчи тура">
+              {matches.map((x, i) => {
+                const row = x as Record<string, unknown>;
+                const a = previewSide(row.a), b = previewSide(row.b);
+                if (!a || !b) return null;
+                return (
+                  <div key={i} className="hot-row">
+                    <span className="hot-label">{s(row.label)} · {leagueDisplayName(s(row.league))}</span>
+                    <Link href={`/managers/${a.entry_id}`} className="hot-team plain-link">
+                      <span className="hot-pos">№{a.position}</span> {a.team}
+                    </Link>
+                    <span className="hot-vs">VS</span>
+                    <Link href={`/managers/${b.entry_id}`} className="hot-team hot-team-b plain-link">
+                      {b.team} <span className="hot-pos">№{b.position}</span>
+                    </Link>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          {inForm && (
+            <Link href={`/managers/${inForm.entry_id}`} className="person">
+              {formManager && <Avatar manager={formManager} size={36} ring />}
+              <span>
+                <span className="person-name">В огне: {inForm.team}</span>
+                <span className="meta">{inForm.manager} · {fmtInt(n((p.in_form as Record<string, unknown>).points))} очк. за 3 тура</span>
+              </span>
+            </Link>
+          )}
+        </div>
+        {post.body && <p className="card-body">{post.body}</p>}
+        <Actions item={item} />
+      </article>
+    );
+  }
+
+  // --- Дерби тура с голосованием -------------------------------------------
+  if (post.kind === 'derby') {
+    const a = previewSide(p.a), b = previewSide(p.b);
+    const poll = (p.poll ?? {}) as { closes_at?: string };
+    const leagueName = league ? leagueDisplayName(league.name) : leagueDisplayName(s(p.league));
+    if (a && b) {
+      const line = (x: PreviewSide) => `№${x.position ?? '—'} · ${fmtInt(x.h2h_points)} ${plural(x.h2h_points ?? 0, 'очко', 'очка', 'очков')}`;
+      return (
+        <article className="card">
+          <SyndicateHead title={`Синдикат · Лига ${leagueName}`} sub={`анонс GW${post.gw} · ${when}`} tag={KIND_LABEL[post.kind]} />
+          <div className="panel">
+            <div className="kicker kicker-orange">ДЕРБИ ТУРА · {s(p.label).toUpperCase()}</div>
+            <div className="versus">
+              <DerbySide manager={m(a.entry_id)} side={a} line={line(a)} />
+              <div className="score score-vs">VS</div>
+              <DerbySide manager={m(b.entry_id)} side={b} line={line(b)} />
+            </div>
+            <PollVote postId={post.id} closesAt={poll.closes_at ?? null}
+              options={[{ key: 'a', label: a.team }, { key: 'draw', label: 'Ничья' }, { key: 'b', label: b.team }]} />
+          </div>
+          <Actions item={item} />
+        </article>
+      );
+    }
   }
 
   // --- Итоги тура --------------------------------------------------------
@@ -232,6 +340,17 @@ function Side({ manager, team }: { manager: Manager | undefined; team: string })
   return manager
     ? <Link href={`/managers/${manager.entry_id}`} className="side">{content}</Link>
     : <div className="side">{content}</div>;
+}
+
+function DerbySide({ manager, side, line }: { manager: Manager | undefined; side: PreviewSide; line: string }) {
+  return (
+    <Link href={`/managers/${side.entry_id}`} className="side">
+      {manager && <Avatar manager={manager} size={48} />}
+      <span className="side-team">{side.team}</span>
+      <span className="meta">{line}</span>
+      <FormBadges form={side.form} />
+    </Link>
+  );
 }
 
 function shortName(full: string) {

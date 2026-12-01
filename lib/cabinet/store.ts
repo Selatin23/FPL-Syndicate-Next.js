@@ -27,6 +27,12 @@ export interface NewPost {
   authorName: string;
 }
 
+export type VoteStatus = 'ok' | 'closed' | 'not_found' | 'bad_choice' | 'limit';
+export interface PollState {
+  counts: Record<string, number>;
+  mine: string | null;
+}
+
 export interface Store {
   mode: 'live' | 'demo';
   loginAttempt(entryId: number, ok: boolean): Promise<LoginResult>;
@@ -41,7 +47,12 @@ export interface Store {
   uploadImage(entryId: number, bytes: Uint8Array, mime: string, ext: string): Promise<string>;
   toggleLike(postId: string, entryId: number): Promise<{ liked: boolean; likes: number } | null>;
   likedAmong(entryId: number, postIds: string[]): Promise<string[]>;
+  /** Голос в опросе поста (дерби тура). voter: 'm:<entry_id>' или 'g:<hmac>'. */
+  vote(postId: string, voter: string, choice: string, ipHash: string, ipLimit: number): Promise<PollState & { status: VoteStatus }>;
+  polls(postIds: string[], voter: string | null): Promise<Record<string, PollState>>;
 }
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function must<T>(res: { data: T; error: { message: string } | null }, what: string): T {
   if (res.error) throw new Error(`Supabase: ${what}: ${res.error.message}`);
@@ -134,14 +145,45 @@ function liveStore(sb: SupabaseClient): Store {
       const rows = must(await sb.from('post_likes').select('post_id').eq('entry_id', entryId).in('post_id', postIds), 'post_likes') as { post_id: string }[];
       return rows.map((r) => r.post_id);
     },
+    async vote(postId, voter, choice, ipHash, ipLimit) {
+      if (!UUID.test(postId)) return { status: 'not_found', counts: {}, mine: null };
+      const res = await sb.rpc('poll_vote', { p_post_id: postId, p_voter: voter, p_choice: choice, p_ip_hash: ipHash, p_ip_limit: ipLimit });
+      const v = must(res, 'poll_vote') as { status: VoteStatus; counts?: Record<string, number>; mine?: string | null };
+      return { status: v.status, counts: v.counts ?? {}, mine: v.mine ?? null };
+    },
+    async polls(postIds, voter) {
+      const out: Record<string, PollState> = Object.fromEntries(postIds.map((id) => [id, { counts: {}, mine: null }]));
+      const ids = postIds.filter((id) => UUID.test(id));
+      if (!ids.length) return out;
+      const rows = must(await sb.rpc('poll_counts', { p_post_ids: ids, p_voter: voter }), 'poll_counts') as
+        { post_id: string; choice: string; votes: number; mine: boolean | null }[];
+      for (const r of rows) {
+        const st = out[r.post_id];
+        if (!st) continue;
+        st.counts[r.choice] = r.votes;
+        if (r.mine) st.mine = r.choice;
+      }
+      return out;
+    },
   };
 }
 
 // --- Демо: записи живут в памяти процесса и пропадают при перезапуске -------
 // На globalThis: страницы, серверные действия и /api/likes собираются в разные бандлы.
-type DemoState = { guard: Map<number, { fails: number; level: number; until: number }>; likes: Set<string> };
+type DemoState = {
+  guard: Map<number, { fails: number; level: number; until: number }>;
+  likes: Set<string>;
+  votes: Map<string, Map<string, { choice: string; ip: string }>>; // post -> voter -> голос
+};
 const g = globalThis as typeof globalThis & { __fplCabinetDemo?: DemoState };
-const demo: DemoState = (g.__fplCabinetDemo ??= { guard: new Map(), likes: new Set() });
+const demo: DemoState = (g.__fplCabinetDemo ??= { guard: new Map(), likes: new Set(), votes: new Map() });
+demo.votes ??= new Map(); // состояние могло остаться от версии без голосований (hot reload)
+
+function demoCounts(votes: Map<string, { choice: string }> | undefined): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const v of votes?.values() ?? []) counts[v.choice] = (counts[v.choice] ?? 0) + 1;
+  return counts;
+}
 
 function demoStore(): Store {
   const db = () => mockDb();
@@ -217,6 +259,27 @@ function demoStore(): Store {
     },
     async likedAmong(entryId, postIds) {
       return postIds.filter((id) => demo.likes.has(`${id}:${entryId}`));
+    },
+    async vote(postId, voter, choice, ipHash, ipLimit) {
+      const post = db().feed_posts.find((p) => p.id === postId);
+      const poll = post?.payload.poll as { options?: string[]; closes_at?: string } | undefined;
+      if (!poll) return { status: 'not_found', counts: {}, mine: null };
+      const votes = demo.votes.get(postId) ?? new Map<string, { choice: string; ip: string }>();
+      demo.votes.set(postId, votes);
+      const mine = votes.get(voter);
+      let status: VoteStatus = 'ok';
+      if (!poll.options?.includes(choice)) status = 'bad_choice';
+      else if (poll.closes_at && Date.now() >= Date.parse(poll.closes_at)) status = 'closed';
+      else if (mine) mine.choice = choice;
+      else if (voter.startsWith('g:') && [...votes].filter(([k, v]) => k.startsWith('g:') && v.ip === ipHash).length >= ipLimit) status = 'limit';
+      else votes.set(voter, { choice, ip: ipHash });
+      return { status, counts: demoCounts(votes), mine: votes.get(voter)?.choice ?? null };
+    },
+    async polls(postIds, voter) {
+      return Object.fromEntries(postIds.map((id) => {
+        const votes = demo.votes.get(id);
+        return [id, { counts: demoCounts(votes), mine: (voter && votes?.get(voter)?.choice) || null }];
+      }));
     },
   };
 }

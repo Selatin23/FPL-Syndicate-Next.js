@@ -18,7 +18,7 @@ from .compute import (
 )
 from .config import load_config
 from .constants import LEAGUE_BY_NAME, LEAGUES, PRIZE_LEAGUE, TOTAL_GWS
-from .feed import ManagerInfo, build_gw_feed
+from .feed import ManagerInfo, build_gw_feed, build_preview_feed
 from .roster import load_roster_source
 from .supabase_rest import Supabase, SupabaseError
 
@@ -349,6 +349,28 @@ def _sync(cfg, db: Supabase, errors: list[str]) -> dict:
             db.upsert("press_questions", [{k: v for k, v in q.items() if k != "options"} for q in feed.questions],
                       "conference_id,position", ignore_duplicates=True)
         db.upsert("feed_posts", feed.posts, "dedupe_key", ignore_duplicates=True)
+
+    # --- Анонсы предстоящего тура: превью и дерби с голосованием -------------
+    # Один раз на тур (dedupe_key), когда прошлый тур закрыт FPL или до дедлайна
+    # осталось меньше суток. После дедлайна анонсы уже не создаются.
+    nxt = next((e for e in events if e.get("is_next")), None)
+    if nxt and nxt.get("deadline_time"):
+        gw_next = nxt["id"]
+        deadline_dt = datetime.fromisoformat(nxt["deadline_time"].replace("Z", "+00:00"))
+        now = datetime.now(timezone.utc)
+        prev_closed = current == 0 or last_checked >= current
+        if now < deadline_dt and (prev_closed or deadline_dt - now < timedelta(hours=24)):
+            recent = {e: sum(p for g, p in points[e].items() if current - 3 < g <= current) for e in ids}
+            previews = build_preview_feed(
+                season_id=season_id, gw=gw_next, deadline=nxt["deadline_time"], managers=managers,
+                matches_by_league=matches_by_league, league_names={s: n for n, s, _ in LEAGUES},
+                league_tier={s: LEAGUE_BY_NAME[n][2] for n, s, _ in LEAGUES},
+                standings=standings, recent_points=recent, published_at=_now(),
+            )
+            try:
+                db.upsert("feed_posts", previews, "dedupe_key", ignore_duplicates=True)
+            except Exception as exc:  # noqa: BLE001 — например, миграция с новыми видами постов ещё не применена
+                errors.append(f"анонсы GW{gw_next}: {exc}")
 
     # Просроченные пресс-конференции без ответа
     db.update("press_conferences", {"status": "eq.open", "answer_deadline": f"lt.{_now()}"}, {"status": "expired"})

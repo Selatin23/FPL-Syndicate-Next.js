@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 
 from .compute import Match, SquidCycle, Standing, losing_streak
 
@@ -17,6 +18,13 @@ NAMESPACE = uuid.UUID("6f1c9a52-6a43-4c1e-9a3b-2f7d0c1b5e10")
 
 def stable_id(key: str) -> str:
     return str(uuid.uuid5(NAMESPACE, key))
+
+
+def plural(n: int, one: str, few: str, many: str) -> str:
+    n = abs(n) % 100
+    if 11 <= n <= 14:
+        return many
+    return one if n % 10 == 1 else few if 2 <= n % 10 <= 4 else many
 
 
 def fmt_tenge(value: int) -> str:
@@ -184,3 +192,143 @@ def build_gw_feed(
                   "alive_ids": squid.alive[:12]})
 
     return FeedOutput(posts, conferences, questions)
+
+
+# ---------------------------------------------------------------------------
+# Анонсы предстоящего тура: превью + дерби с голосованием посетителей
+# ---------------------------------------------------------------------------
+
+POLL_OPTIONS = ["a", "draw", "b"]  # победа первой команды / ничья / победа второй
+DERBIES_PER_GW = 2
+PREVIEW_HOT_MATCHES = 5
+
+
+@dataclass
+class HotMatch:
+    score: float
+    slug: str
+    match: Match
+    a: Standing
+    b: Standing
+    label: str
+
+
+def derby_label(pa: int, pb: int, ha: int, hb: int) -> str:
+    """Почему матч интересен — по местам в таблице и очкам H2H."""
+    lo, hi = min(pa, pb), max(pa, pb)
+    if lo == 1 and hi == 2:
+        return "Битва за первое место"
+    if lo == 1:
+        return f"Лидер против №{hi}"
+    if hi <= 3:
+        return "Битва за призовую тройку"
+    if ha == hb:
+        return "Равные по очкам"
+    if hi - lo == 1:
+        return "Соседи по таблице"
+    return "Матч тура"
+
+
+def hot_matches(gw: int, matches_by_league: dict[str, list[Match]],
+                standings: dict[str, list[Standing]], league_tier: dict[str, int]) -> list[HotMatch]:
+    """Матчи тура gw, от самого интересного: верх таблицы, близко по очкам, старшая лига."""
+    out: list[HotMatch] = []
+    for slug, ms in matches_by_league.items():
+        table = {s.entry_id: s for s in standings.get(slug) or []}
+        n = len(table)
+        if n < 2:
+            continue
+        for m in ms:
+            if m.gw != gw or m.a not in table or m.b not in table:
+                continue
+            a, b = table[m.a], table[m.b]
+            lo, hi = sorted((a.position, b.position))
+            score = (3 * (n + 1 - hi) + (n + 1 - lo)
+                     - 2 * abs(a.h2h_points - b.h2h_points)
+                     + (10 - league_tier.get(slug, 9)))
+            out.append(HotMatch(score, slug, m, a, b,
+                                derby_label(a.position, b.position, a.h2h_points, b.h2h_points)))
+    out.sort(key=lambda h: (-h.score, league_tier.get(h.slug, 9), h.slug, min(h.a.position, h.b.position)))
+    return out
+
+
+def build_preview_feed(
+    *,
+    season_id: str,
+    gw: int,                                    # предстоящий тур
+    deadline: str,
+    managers: dict[int, ManagerInfo],
+    matches_by_league: dict[str, list[Match]],
+    league_names: dict[str, str],
+    league_tier: dict[str, int],
+    standings: dict[str, list[Standing]],       # таблицы перед туром
+    recent_points: dict[int, int],              # сумма очков за последние 3 тура
+    published_at: str,
+) -> list[dict]:
+    """Пара постов перед дедлайном: «Анонс GWn» и «Дерби тура» с голосованием."""
+    posts: list[dict] = []
+    hot = [h for h in hot_matches(gw, matches_by_league, standings, league_tier)
+           if h.match.a in managers and h.match.b in managers]
+    if not hot:
+        return posts
+
+    def side(s: Standing) -> dict:
+        info = managers[s.entry_id]
+        return {"entry_id": s.entry_id, "team": info.team, "manager": info.name,
+                "position": s.position, "h2h_points": s.h2h_points, "form": s.form}
+
+    base_time = datetime.fromisoformat(published_at.replace("Z", "+00:00"))
+
+    def post(kind: str, key: str, title: str, body: str, payload: dict,
+             league_slug: str | None = None, entry_id: int | None = None) -> None:
+        # Лента сортируется по времени: анонс тура сверху, дерби под ним по порядку
+        at = (base_time - timedelta(seconds=len(posts))).isoformat()
+        posts.append({
+            "season_id": season_id, "gw": gw, "kind": kind, "league_slug": league_slug,
+            "entry_id": entry_id, "conference_id": None, "title": title, "body": body,
+            "payload": payload, "dedupe_key": key, "published_at": at,
+        })
+
+    # --- Анонс тура: главные матчи по всем лигам ----------------------------
+    picked: list[HotMatch] = []
+    seen_leagues: set[str] = set()
+    for h in hot:  # сначала по одному матчу из лиги, чтобы не было пяти матчей одной лиги
+        if h.slug not in seen_leagues:
+            picked.append(h)
+            seen_leagues.add(h.slug)
+        if len(picked) == PREVIEW_HOT_MATCHES:
+            break
+    in_form = max(recent_points, key=lambda e: (recent_points[e], -e), default=None) \
+        if recent_points else None
+    in_form = in_form if in_form in managers else None
+    total_matches = sum(1 for ms in matches_by_league.values() for m in ms if m.gw == gw)
+    n_leagues = len(matches_by_league)
+    body = (f"{total_matches} {plural(total_matches, 'матч', 'матча', 'матчей')} H2H "
+            f"в {n_leagues} {'лиге' if n_leagues == 1 else 'лигах'}. Успейте сделать замены до дедлайна.")
+    payload: dict = {
+        "deadline": deadline,
+        "matches_count": total_matches,
+        "matches": [{"league_slug": h.slug, "league": league_names.get(h.slug, h.slug),
+                     "label": h.label, "a": side(h.a), "b": side(h.b)} for h in picked],
+    }
+    if in_form is not None:
+        payload["in_form"] = {"entry_id": in_form, "team": managers[in_form].team,
+                              "manager": managers[in_form].name, "points": recent_points[in_form]}
+    post("gw_preview", f"gw_preview:{season_id}:{gw}", f"Анонс GW{gw}", body, payload)
+
+    # --- Дерби тура с голосованием: лучшие матчи из разных лиг -----------------
+    derbies: list[HotMatch] = []
+    for h in hot:
+        if all(d.slug != h.slug for d in derbies):
+            derbies.append(h)
+        if len(derbies) == DERBIES_PER_GW:
+            break
+    for h in derbies:
+        a, b = side(h.a), side(h.b)
+        league = league_names.get(h.slug, h.slug)
+        post("derby", f"derby:{season_id}:{gw}:{h.slug}", f"Дерби тура · {h.label}",
+             f"{a['team']} (№{a['position']}) — {b['team']} (№{b['position']}), лига {league}. Кто выиграет?",
+             {"label": h.label, "league": league, "a": a, "b": b,
+              "poll": {"options": POLL_OPTIONS, "closes_at": deadline}},
+             league_slug=h.slug)
+    return posts
