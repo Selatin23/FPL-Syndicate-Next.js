@@ -86,9 +86,8 @@ h1, h2, h3, p { margin: 0; }
 .story { display: flex; flex-direction: column; align-items: center; gap: 6px; flex: none; color: var(--text-2); font-size: 12px; }
 .story:hover { color: var(--text); }
 .story-ring {
-  width: 62px; height: 62px; border-radius: 50%; padding: 3px; background: #363D49; display: flex; flex: none;
+  width: 62px; height: 62px; border-radius: 50%; padding: 3px; background: var(--ring, #363D49); display: flex; flex: none;
 }
-.story-ring.hot { background: var(--accent); }
 .story-ring-sm { width: 48px; height: 48px; }
 .story-ring-lg { width: 84px; height: 84px; }
 .story-inner {
@@ -289,6 +288,7 @@ a.list-row:hover { background: var(--card); color: var(--text); }
 .list-side { text-align: right; flex: none; }
 .list-side > * { display: block; }
 .list-side-top { font-weight: 700; }
+.list-side-big { font: 700 18px var(--font-display); letter-spacing: -0.02em; }
 .search {
   display: flex; align-items: center; gap: 8px; margin: 4px 16px 8px; padding: 0 12px; min-height: 44px;
   background: var(--card-2); border-radius: 12px; color: var(--muted);

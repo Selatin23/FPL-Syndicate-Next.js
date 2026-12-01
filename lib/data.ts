@@ -162,6 +162,30 @@ export async function getLeaguePage(slug: string): Promise<LeaguePage | null> {
   };
 }
 
+export interface LeagueSummary {
+  avgTotal: number | null; // средний Total (очки FPL за сезон) по лиге
+  leader: Manager | null; // 1-е место в H2H-таблице
+}
+
+/** Сводка для списка лиг: средний Total и лидер каждой лиги. */
+export async function getLeagueSummaries(): Promise<Map<string, LeagueSummary>> {
+  const ctx = await getSiteContext();
+  const out = new Map<string, LeagueSummary>();
+  if (!ctx.season) return out;
+  const src = await getSource();
+  const entries = await src.rows({ table: 'season_entries', where: [['eq', 'season_id', ctx.season.id]] });
+  const leaders = await managersByIds(entries.filter((e) => e.league_position === 1).map((e) => e.entry_id));
+  for (const league of ctx.leagues) {
+    const own = entries.filter((e) => e.league_slug === league.slug);
+    const leaderEntry = own.find((e) => e.league_position === 1);
+    out.set(league.slug, {
+      avgTotal: own.length ? own.reduce((s, e) => s + Number(e.total_points), 0) / own.length : null,
+      leader: leaderEntry ? leaders.get(leaderEntry.entry_id) ?? null : null,
+    });
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 // Менеджеры
 // ---------------------------------------------------------------------------

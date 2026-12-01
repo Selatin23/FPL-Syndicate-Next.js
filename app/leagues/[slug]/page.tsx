@@ -1,3 +1,4 @@
+import { leagueRingStyle } from '@/lib/leagueColors';
 import { pageMeta } from '@/lib/seo';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -42,7 +43,7 @@ export default async function LeaguePage({ params, searchParams }: Props) {
       <DemoBanner ctx={ctx} />
       <section className="profile-head">
         <div className="profile-top">
-          <span className="story-ring story-ring-lg hot"><span className="story-inner">{league.short_name}</span></span>
+          <span className="story-ring story-ring-lg" style={leagueRingStyle(league.slug)}><span className="story-inner">{league.short_name}</span></span>
           <div className="counters">
             <div><div className="counter-num">{league.managers_count}</div><div className="meta">менеджеров</div></div>
             <div><div className="counter-num">{fmtDec(league.avg_gw_points)}</div><div className="meta">средний за тур</div></div>
