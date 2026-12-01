@@ -1,0 +1,212 @@
+// Строки таблиц Supabase (supabase/migrations/20261201000000_public_site.sql).
+// Только то, что читает сайт. numeric приходит из PostgREST числом или строкой,
+// поэтому такие поля типизированы как number | string.
+
+export type Num = number | string;
+
+export interface Season {
+  id: string;
+  label: string;
+  is_current: boolean;
+}
+
+export interface League {
+  season_id: string;
+  slug: string;
+  name: string;
+  short_name: string;
+  tier_order: number;
+  fpl_league_id: number | null;
+  description: string | null;
+  prize_1: number | null;
+  prize_2: number | null;
+  prize_3: number | null;
+  managers_count: number;
+  avg_gw_points: Num | null;
+  strength_rank: number | null;
+}
+
+export interface Manager {
+  entry_id: number;
+  manager_name: string;
+  team_name: string;
+  initials: string | null;
+  bio: string | null;
+}
+
+export interface SeasonEntry {
+  season_id: string;
+  entry_id: number;
+  league_slug: string;
+  league_position: number | null;
+  h2h_points: number;
+  wins: number;
+  draws: number;
+  losses: number;
+  total_points: number;
+  syndicate_rank: number | null;
+  overall_rank: number | null;
+  team_value: Num | null;
+  form: string | null; // 'WWDLW', от старых к новым
+  next_opponent_entry_id: number | null;
+  best_gw: number | null;
+  best_gw_points: number | null;
+  avg_points: Num | null;
+}
+
+export interface Gameweek {
+  season_id: string;
+  gw: number;
+  deadline_at: string | null;
+  is_current: boolean;
+  is_next: boolean;
+  finished: boolean;
+  data_checked: boolean;
+  syndicate_avg: Num | null;
+  syndicate_max: number | null;
+  syndicate_min: number | null;
+  top_entry_id: number | null;
+  most_captained: string | null;
+}
+
+export interface GwScore {
+  season_id: string;
+  entry_id: number;
+  gw: number;
+  points: number;
+  gross_points: number;
+  transfers_cost: number;
+  bench_points: number | null;
+  total_points: number | null;
+  chip: string | null;
+  captain_name: string | null;
+  h2h_result: 'W' | 'D' | 'L' | null;
+}
+
+export interface H2HMatch {
+  season_id: string;
+  league_slug: string;
+  gw: number;
+  entry_1: number;
+  entry_2: number;
+  points_1: number | null;
+  points_2: number | null;
+  is_synthetic: boolean;
+}
+
+export interface ChipUsed {
+  season_id: string;
+  entry_id: number;
+  chip: string;
+  gw: number;
+}
+
+export interface SquidCycle {
+  season_id: string;
+  cycle: number;
+  start_gw: number;
+  end_gw: number | null;
+  bank: number;
+  alive_count: number;
+  last_gw: number | null;
+  last_avg: Num | null;
+  winner_entry_id: number | null;
+}
+
+export interface SquidPlayer {
+  season_id: string;
+  cycle: number;
+  entry_id: number;
+  eliminated_gw: number | null;
+}
+
+export interface CupEntry {
+  season_id: string;
+  entry_id: number;
+  competition: 'qualification' | 'champions' | 'conference';
+  direction: string | null;
+  qual_points: number;
+  final_points: number;
+  status: string | null;
+  position: number | null;
+}
+
+export interface Achievement {
+  id: number;
+  season_id: string;
+  entry_id: number;
+  kind: string;
+  title: string;
+  detail: string | null;
+  gw: number | null;
+  created_at: string;
+}
+
+export interface PressConference {
+  id: string;
+  season_id: string;
+  gw: number;
+  entry_id: number;
+  reason: string;
+  status: 'open' | 'answered' | 'expired';
+  answer_deadline: string | null;
+  answered_at: string | null;
+  created_at: string;
+}
+
+export interface PressQuestion {
+  id: string;
+  conference_id: string;
+  position: number;
+  question: string;
+  answer: string | null;
+  answered_at: string | null;
+}
+
+export type FeedKind =
+  | 'gw_summary'
+  | 'h2h_rout'
+  | 'squid_update'
+  | 'squid_winner'
+  | 'league_leader'
+  | 'press_conference'
+  | 'announcement';
+
+export interface FeedPost {
+  id: string;
+  season_id: string;
+  gw: number | null;
+  kind: FeedKind;
+  league_slug: string | null;
+  entry_id: number | null;
+  conference_id: string | null;
+  title: string;
+  body: string | null;
+  payload: Record<string, unknown>;
+  likes_count: number;
+  comments_count: number;
+  published_at: string;
+}
+
+export interface Tables {
+  seasons: Season;
+  leagues: League;
+  managers: Manager;
+  season_entries: SeasonEntry;
+  gameweeks: Gameweek;
+  gw_scores: GwScore;
+  h2h_matches: H2HMatch;
+  chips_used: ChipUsed;
+  squid_cycles: SquidCycle;
+  squid_players: SquidPlayer;
+  cup_entries: CupEntry;
+  achievements: Achievement;
+  press_conferences: PressConference;
+  press_questions: PressQuestion;
+  feed_posts: FeedPost;
+}
+
+export type TableName = keyof Tables;
+
+/** Вся база целиком: так устроены демо-данные (lib/mock.ts). */
+export type Db = { [K in TableName]: Tables[K][] };
