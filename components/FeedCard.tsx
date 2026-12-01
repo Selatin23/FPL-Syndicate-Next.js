@@ -6,6 +6,7 @@ import { Avatar } from './Avatar';
 import { CommentIcon, HeartIcon, MicIcon, SquidIcon } from './Icons';
 import { PressChat } from './PressChat';
 import { ShareButton } from './ShareButton';
+import { LikeButton } from './LikeButton';
 
 const KIND_LABEL: Record<string, string> = {
   gw_summary: 'Итоги тура',
@@ -15,6 +16,7 @@ const KIND_LABEL: Record<string, string> = {
   squid_winner: 'Кальмар',
   press_conference: 'Пресс-конференция',
   announcement: 'Объявление',
+  manager_post: 'Пост',
 };
 
 const n = (v: unknown) => (typeof v === 'number' ? v : Number(v));
@@ -26,6 +28,34 @@ export function FeedCard({ item, now }: { item: FeedItem; now: number }) {
   const p = post.payload;
   const when = timeAgo(post.published_at, now);
   const leagueSuffix = league ? ` · Лига ${leagueDisplayName(league.name)}` : '';
+
+  // --- Пост менеджера (бывшее «Сообщество» в Streamlit) ----------------------
+  if (post.kind === 'manager_post') {
+    const author = m(post.entry_id);
+    const name = author?.manager_name ?? (s(p.author_name) || 'Менеджер');
+    const image = s(p.image_url);
+    return (
+      <article className="card">
+        <div className="card-head">
+          {author ? <Avatar manager={author} link /> : <span className="av av-icon" style={{ background: 'var(--gray-bar)' }}>?</span>}
+          <div className="card-head-text">
+            <div className="card-title">
+              {author ? <Link href={`/managers/${author.entry_id}`} className="plain-link">{name}</Link> : name}
+            </div>
+            <div className="meta">{author?.team_name ? `${author.team_name} · ` : ''}{post.gw ? `GW${post.gw} · ` : ''}{when}</div>
+          </div>
+          {s(p.category) && <span className="chip chip-muted chip-sm">{s(p.category)}</span>}
+        </div>
+        {post.body && <p className="card-body card-body-post">{post.body}</p>}
+        {/^(https:|data:image\/(png|jpeg|gif|webp);)/.test(image) && (
+          // Картинки лежат в Supabase Storage (или data: у старых постов Streamlit) — next/image тут не нужен.
+          // eslint-disable-next-line @next/next/no-img-element
+          <img className="post-img" src={image} alt={`Картинка к посту: ${name}`} loading="lazy" />
+        )}
+        <Actions item={item} />
+      </article>
+    );
+  }
 
   // --- Пресс-конференция -------------------------------------------------
   if (post.kind === 'press_conference' && item.conference) {
@@ -208,17 +238,17 @@ function shortName(full: string) {
   return last ? `${first} ${last[0]}.` : first;
 }
 
-/** Счётчики лайков и комментариев только показываем: сайт ничего не пишет в базу. */
+/** Лайк ставит вошедший в кабинет менеджер; комментарии пока только счётчик. */
 function Actions({ item }: { item: FeedItem }) {
   const { post } = item;
   return (
     <div className="actions">
-      <span className="act" title="Лайки">
-        <HeartIcon size={22} /><span className="sr-only">Нравится:</span>{fmtInt(post.likes_count)}
-      </span>
-      <span className="act" title="Комментарии">
-        <CommentIcon size={22} /><span className="sr-only">Комментарии:</span>{fmtInt(post.comments_count)}
-      </span>
+      <LikeButton postId={post.id} count={post.likes_count} />
+      {post.comments_count > 0 && (
+        <span className="act" title="Комментарии">
+          <CommentIcon size={22} /><span className="sr-only">Комментарии:</span>{fmtInt(post.comments_count)}
+        </span>
+      )}
       <ShareButton path={`/#post-${post.id}`} title={post.title} className="act act-end" />
     </div>
   );

@@ -2,13 +2,14 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { HomeIcon, ListIcon, TrophyIcon, UserIcon } from './Icons';
+import { HomeIcon, KeyIcon, ListIcon, TrophyIcon, UserIcon } from './Icons';
 
 const ITEMS = [
   { href: '/', label: 'Лента', Icon: HomeIcon, match: (p: string) => p === '/' },
   { href: '/leagues', label: 'Лиги', Icon: ListIcon, match: (p: string) => p.startsWith('/leagues') },
   { href: '/tournaments', label: 'Турниры', Icon: TrophyIcon, match: (p: string) => p.startsWith('/tournaments') },
   { href: '/managers', label: 'Менеджеры', Icon: UserIcon, match: (p: string) => p.startsWith('/managers') },
+  { href: '/cabinet', label: 'Кабинет', Icon: KeyIcon, match: (p: string) => p.startsWith('/cabinet') },
 ];
 
 export function BottomNav() {

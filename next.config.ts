@@ -2,6 +2,8 @@ import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // Картинка к посту из кабинета — до 1 МБ, плюс запас на остальные поля формы.
+  experimental: { serverActions: { bodySizeLimit: '2mb' } },
   // Cron и миграции лежат в том же репозитории, Next.js их не трогает.
   outputFileTracingExcludes: { '*': ['./cron/**', './supabase/**'] },
   async headers() {

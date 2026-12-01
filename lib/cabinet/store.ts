@@ -1,0 +1,238 @@
+import 'server-only';
+import { randomUUID } from 'node:crypto';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { getSource } from '../source';
+import { mockDb } from '../mock';
+import type { FeedPost, Manager, PressConference, PressQuestion } from '../types';
+import { adminClient } from './admin';
+
+// Всё, что кабинет читает и пишет в обход публичного anon-ключа.
+// live — Supabase секретным ключом (только сервер); demo — память процесса
+// поверх демо-данных, когда Supabase не подключён вообще (локальная разработка).
+
+export type CabinetMode = 'live' | 'demo' | 'off';
+export type LoginResult = 'ok' | 'wrong' | 'locked';
+
+export interface MyConference {
+  conference: PressConference;
+  questions: PressQuestion[];
+}
+
+export interface NewPost {
+  gw: number | null;
+  seasonId: string;
+  category: string;
+  body: string | null;
+  imageUrl: string | null;
+  authorName: string;
+}
+
+export interface Store {
+  mode: 'live' | 'demo';
+  loginAttempt(entryId: number, ok: boolean): Promise<LoginResult>;
+  manager(entryId: number): Promise<Manager | null>;
+  conferences(entryId: number): Promise<MyConference[]>;
+  question(questionId: string): Promise<{ question: PressQuestion; conference: PressConference } | null>;
+  saveAnswer(questionId: string, answer: string): Promise<void>;
+  saveBio(entryId: number, bio: string | null): Promise<void>;
+  aiInsight(entryId: number, gw: number): Promise<string | null>;
+  postsSince(entryId: number, sinceIso: string): Promise<number>;
+  createPost(entryId: number, post: NewPost): Promise<string>;
+  uploadImage(entryId: number, bytes: Uint8Array, mime: string, ext: string): Promise<string>;
+  toggleLike(postId: string, entryId: number): Promise<{ liked: boolean; likes: number } | null>;
+  likedAmong(entryId: number, postIds: string[]): Promise<string[]>;
+}
+
+function must<T>(res: { data: T; error: { message: string } | null }, what: string): T {
+  if (res.error) throw new Error(`Supabase: ${what}: ${res.error.message}`);
+  return res.data;
+}
+
+function liveStore(sb: SupabaseClient): Store {
+  return {
+    mode: 'live',
+    async loginAttempt(entryId, ok) {
+      const res = await sb.rpc('cabinet_login_attempt', { p_entry_id: entryId, p_ok: ok });
+      const v = must(res, 'cabinet_login_attempt') as string;
+      return v === 'ok' || v === 'locked' ? v : 'wrong';
+    },
+    async manager(entryId) {
+      const res = await sb.from('managers').select('*').eq('entry_id', entryId).maybeSingle();
+      return must(res, 'managers') as Manager | null;
+    },
+    async conferences(entryId) {
+      const confs = must(
+        await sb.from('press_conferences').select('*').eq('entry_id', entryId).order('created_at', { ascending: false }).limit(6),
+        'press_conferences',
+      ) as PressConference[];
+      if (!confs.length) return [];
+      const qs = must(
+        await sb.from('press_questions').select('*').in('conference_id', confs.map((c) => c.id)).eq('is_hidden', false).order('position'),
+        'press_questions',
+      ) as PressQuestion[];
+      return confs.map((c) => ({ conference: c, questions: qs.filter((q) => q.conference_id === c.id) }));
+    },
+    async question(questionId) {
+      const q = must(await sb.from('press_questions').select('*').eq('id', questionId).eq('is_hidden', false).maybeSingle(), 'press_questions') as PressQuestion | null;
+      if (!q) return null;
+      const c = must(await sb.from('press_conferences').select('*').eq('id', q.conference_id).maybeSingle(), 'press_conferences') as PressConference | null;
+      return c ? { question: q, conference: c } : null;
+    },
+    async saveAnswer(questionId, answer) {
+      must(await sb.from('press_questions').update({ answer }).eq('id', questionId), 'press_questions');
+    },
+    async saveBio(entryId, bio) {
+      must(await sb.from('managers').update({ bio }).eq('entry_id', entryId), 'managers');
+    },
+    async aiInsight(entryId, gw) {
+      const res = await sb.from('ai_insights').select('insight_text').eq('team_id', entryId).eq('gw', gw).limit(1);
+      if (res.error) {
+        // Таблицы может не быть, если генератор разборов ещё ни разу не запускался.
+        console.warn('[cabinet] ai_insights:', res.error.message);
+        return null;
+      }
+      return (res.data?.[0]?.insight_text as string | undefined) ?? null;
+    },
+    async postsSince(entryId, sinceIso) {
+      const res = await sb.from('feed_posts').select('id', { count: 'exact', head: true })
+        .eq('kind', 'manager_post').eq('entry_id', entryId).gte('published_at', sinceIso);
+      must(res, 'feed_posts count');
+      return res.count ?? 0;
+    },
+    async createPost(entryId, p) {
+      const id = randomUUID();
+      must(await sb.from('feed_posts').insert({
+        id,
+        season_id: p.seasonId,
+        gw: p.gw,
+        kind: 'manager_post',
+        entry_id: entryId,
+        title: p.category,
+        body: p.body,
+        payload: { category: p.category, image_url: p.imageUrl, author_name: p.authorName },
+        dedupe_key: `manager_post:${id}`,
+      }), 'feed_posts insert');
+      return id;
+    },
+    async uploadImage(entryId, bytes, mime, ext) {
+      const path = `${entryId}/${randomUUID()}.${ext}`;
+      const up = await sb.storage.from('post-images').upload(path, bytes, { contentType: mime, upsert: false });
+      if (up.error) throw new Error(`Storage: ${up.error.message}`);
+      return sb.storage.from('post-images').getPublicUrl(path).data.publicUrl;
+    },
+    async toggleLike(postId, entryId) {
+      const res = await sb.rpc('cabinet_toggle_like', { p_post_id: postId, p_entry_id: entryId });
+      if (res.error) {
+        if (res.error.code === 'P0002') return null;
+        throw new Error(`Supabase: cabinet_toggle_like: ${res.error.message}`);
+      }
+      const row = (res.data as { liked: boolean; likes_count: number }[])[0];
+      return row ? { liked: row.liked, likes: row.likes_count } : null;
+    },
+    async likedAmong(entryId, postIds) {
+      if (!postIds.length) return [];
+      const rows = must(await sb.from('post_likes').select('post_id').eq('entry_id', entryId).in('post_id', postIds), 'post_likes') as { post_id: string }[];
+      return rows.map((r) => r.post_id);
+    },
+  };
+}
+
+// --- Демо: записи живут в памяти процесса и пропадают при перезапуске -------
+// На globalThis: страницы, серверные действия и /api/likes собираются в разные бандлы.
+type DemoState = { guard: Map<number, { fails: number; level: number; until: number }>; likes: Set<string> };
+const g = globalThis as typeof globalThis & { __fplCabinetDemo?: DemoState };
+const demo: DemoState = (g.__fplCabinetDemo ??= { guard: new Map(), likes: new Set() });
+
+function demoStore(): Store {
+  const db = () => mockDb();
+  return {
+    mode: 'demo',
+    async loginAttempt(entryId, ok) {
+      const st = demo.guard.get(entryId) ?? { fails: 0, level: 0, until: 0 };
+      demo.guard.set(entryId, st);
+      if (st.until > Date.now()) return 'locked';
+      if (ok) { st.fails = 0; st.level = 0; st.until = 0; return 'ok'; }
+      if (st.fails + 1 >= 5) {
+        st.until = Date.now() + Math.min(15 * 60_000 * 2 ** st.level, 24 * 3600_000);
+        st.fails = 0; st.level = Math.min(st.level + 1, 10);
+        return 'locked';
+      }
+      st.fails += 1;
+      return 'wrong';
+    },
+    async manager(entryId) {
+      return db().managers.find((m) => m.entry_id === entryId) ?? null;
+    },
+    async conferences(entryId) {
+      return db().press_conferences.filter((c) => c.entry_id === entryId)
+        .sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 6)
+        .map((c) => ({ conference: c, questions: db().press_questions.filter((q) => q.conference_id === c.id).sort((a, b) => a.position - b.position) }));
+    },
+    async question(questionId) {
+      const q = db().press_questions.find((x) => x.id === questionId);
+      const c = q && db().press_conferences.find((x) => x.id === q.conference_id);
+      return q && c ? { question: q, conference: c } : null;
+    },
+    async saveAnswer(questionId, answer) {
+      const q = db().press_questions.find((x) => x.id === questionId);
+      if (!q) return;
+      q.answer = answer;
+      q.answered_at = new Date().toISOString();
+      const c = db().press_conferences.find((x) => x.id === q.conference_id);
+      const all = db().press_questions.filter((x) => x.conference_id === q.conference_id);
+      if (c && c.status === 'open' && all.every((x) => x.answer)) { c.status = 'answered'; c.answered_at = q.answered_at; }
+    },
+    async saveBio(entryId, bio) {
+      const m = db().managers.find((x) => x.entry_id === entryId);
+      if (m) m.bio = bio;
+    },
+    async aiInsight(entryId, gw) {
+      return `Демо-разбор на GW${gw}: у соперника два игрока под вопросом, а у тебя свободный трансфер в запасе. ` +
+        'Не трать его на замену здорового игрока — лучше подстраховать скамейку.';
+    },
+    async postsSince(entryId, sinceIso) {
+      return db().feed_posts.filter((p) => p.kind === 'manager_post' && p.entry_id === entryId && p.published_at >= sinceIso).length;
+    },
+    async createPost(entryId, p) {
+      const id = randomUUID();
+      const post: FeedPost = {
+        id, season_id: p.seasonId, gw: p.gw, kind: 'manager_post', league_slug: null, entry_id: entryId,
+        conference_id: null, title: p.category, body: p.body,
+        payload: { category: p.category, image_url: p.imageUrl, author_name: p.authorName },
+        likes_count: 0, comments_count: 0, published_at: new Date().toISOString(),
+      };
+      db().feed_posts.unshift(post);
+      return id;
+    },
+    async uploadImage(_entryId, bytes, mime) {
+      return `data:${mime};base64,${Buffer.from(bytes).toString('base64')}`;
+    },
+    async toggleLike(postId, entryId) {
+      const post = db().feed_posts.find((p) => p.id === postId);
+      if (!post) return null;
+      const key = `${postId}:${entryId}`;
+      const liked = !demo.likes.has(key);
+      if (liked) { demo.likes.add(key); post.likes_count += 1; } else { demo.likes.delete(key); post.likes_count = Math.max(0, post.likes_count - 1); }
+      return { liked, likes: post.likes_count };
+    },
+    async likedAmong(entryId, postIds) {
+      return postIds.filter((id) => demo.likes.has(`${id}:${entryId}`));
+    },
+  };
+}
+
+/**
+ * live — есть SUPABASE_SERVICE_ROLE_KEY; demo — Supabase не настроен вовсе
+ * (сайт на демо-данных); off — сайт читает Supabase, но секретного ключа нет.
+ */
+export async function getStore(): Promise<Store | null> {
+  const sb = adminClient();
+  if (sb) return liveStore(sb);
+  const src = await getSource();
+  if (src.kind === 'mock' && src.demoReason === 'not_configured') return demoStore();
+  return null;
+}
+
+export async function cabinetMode(): Promise<CabinetMode> {
+  return (await getStore())?.mode ?? 'off';
+}
