@@ -266,3 +266,84 @@ export async function getTournaments(): Promise<TournamentsPage> {
     cups: cups.map((c) => ({ ...c, manager: managers.get(c.entry_id) })),
   };
 }
+
+// ---------------------------------------------------------------------------
+// Дашборд «Статус» (перенесён из Streamlit во вкладку «Кабинет»)
+// ---------------------------------------------------------------------------
+
+export interface StatusTopRow {
+  manager: Manager;
+  league: League | undefined;
+  value: number;
+}
+
+export interface StatusBoard {
+  gw: number | null;
+  /** Лиги по среднему числу очков за сезон (Total), от сильной к слабой. */
+  divisions: { league: League; avgTotal: number }[];
+  squid: { cycle: SquidCycle; dead: number } | null;
+  classicTop: StatusTopRow[];
+  gwTop: StatusTopRow[];
+  valueTop: StatusTopRow[];
+}
+
+export async function getStatusBoard(): Promise<StatusBoard> {
+  const ctx = await getSiteContext();
+  const gw = ctx.currentGw?.gw ?? null;
+  const empty: StatusBoard = { gw, divisions: [], squid: null, classicTop: [], gwTop: [], valueTop: [] };
+  if (!ctx.season) return empty;
+  const src = await getSource();
+  const sid = ctx.season.id;
+  const [entries, cycles, scores] = await Promise.all([
+    src.rows({ table: 'season_entries', where: [['eq', 'season_id', sid]] }),
+    src.rows({ table: 'squid_cycles', where: [['eq', 'season_id', sid]], order: [['cycle', 'desc']], limit: 1 }),
+    gw === null ? Promise.resolve([] as GwScore[])
+      : src.rows({ table: 'gw_scores', where: [['eq', 'season_id', sid], ['eq', 'gw', gw]], order: [['points', 'desc']], limit: 3 }),
+  ]);
+  if (!entries.length) return empty;
+
+  const leagueOf = (slug: string) => ctx.leagues.find((l) => l.slug === slug);
+  const entryOf = new Map(entries.map((e) => [e.entry_id, e]));
+
+  const sums = new Map<string, { sum: number; n: number }>();
+  for (const e of entries) {
+    const s = sums.get(e.league_slug) ?? { sum: 0, n: 0 };
+    s.sum += e.total_points;
+    s.n += 1;
+    sums.set(e.league_slug, s);
+  }
+  const played = gw !== null && entries.some((e) => e.total_points > 0);
+  const divisions = played
+    ? ctx.leagues.flatMap((league) => {
+      const s = sums.get(league.slug);
+      return s ? [{ league, avgTotal: s.sum / s.n }] : [];
+    }).sort((a, b) => b.avgTotal - a.avgTotal)
+    : [];
+
+  const top3 = (pick: (e: SeasonEntry) => number | null) => entries
+    .map((e) => ({ e, v: pick(e) }))
+    .filter((x): x is { e: SeasonEntry; v: number } => x.v !== null && !Number.isNaN(x.v))
+    .sort((a, b) => b.v - a.v)
+    .slice(0, 3);
+  const classic = played ? top3((e) => e.total_points) : [];
+  const value = top3((e) => (e.team_value === null ? null : Number(e.team_value)));
+
+  const managers = await managersByIds([
+    ...classic.map((x) => x.e.entry_id), ...value.map((x) => x.e.entry_id), ...scores.map((s) => s.entry_id),
+  ]);
+  const row = (entryId: number, v: number): StatusTopRow[] => {
+    const manager = managers.get(entryId);
+    const entry = entryOf.get(entryId);
+    return manager ? [{ manager, league: entry ? leagueOf(entry.league_slug) : undefined, value: v }] : [];
+  };
+
+  const cycle = cycles[0];
+  return {
+    gw,
+    divisions,
+    squid: cycle && cycle.last_gw !== null ? { cycle, dead: Math.max(0, entries.length - cycle.alive_count) } : null,
+    classicTop: classic.flatMap((x) => row(x.e.entry_id, x.v)),
+    gwTop: scores.flatMap((s) => row(s.entry_id, s.points)),
+    valueTop: value.flatMap((x) => row(x.e.entry_id, x.v)),
+  };
+}
