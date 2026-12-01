@@ -41,7 +41,13 @@ jobs:
           cache-dependency-path: cron/requirements.txt
       - run: pip install -r requirements.txt
       - name: Run sync
-        run: python -m fpl_sync
+        run: |
+          # Пока секреты не заведены — тихо пропускаем, чтобы не сыпались ошибки раз в час
+          if [ -z "$SUPABASE_SERVICE_ROLE_KEY" ] || [ -z "$ROSTER_CSV_URL" ]; then
+            echo "::notice::Секреты не настроены (см. README), синк пропущен"
+            exit 0
+          fi
+          python -m fpl_sync
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
