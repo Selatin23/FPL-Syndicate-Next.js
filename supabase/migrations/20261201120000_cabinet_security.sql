@@ -4,22 +4,17 @@
 --  1. posts        — лента кабинета. anon больше не читает и не пишет:
 --                    кабинет ходит в базу service-ключом с сервера.
 --  2. ai_insights  — разборы AI. anon больше не читает.
---  3. cabinet_pins — новые случайные PIN менеджеров (8 цифр, в базе только
---                    хэш bcrypt) + защита от перебора: 5 неверных попыток
+--  3. cabinet_login_guard — защита входа от перебора PIN: 5 неверных попыток
 --                    подряд → вход для этого менеджера закрыт на 15 минут,
 --                    каждая следующая блокировка вдвое длиннее (до суток).
+--                    Сам PIN по-прежнему сверяет кабинет (последние 4 цифры
+--                    из админ-таблицы), в базе PIN нет.
 --
 --  Публичный сайт (Next.js) эти таблицы не использует — для него ничего
 --  не меняется.
 --
 --  Скрипт идемпотентный: Supabase → SQL Editor → вставить целиком → Run.
---  Сами PIN выдаются отдельно, ВНЕ этого файла:
---      select * from public.cabinet_issue_pins();
---  (см. docs/cabinet-security.md). PIN никогда не попадают в репозиторий.
 -- ============================================================================
-
-create extension if not exists pgcrypto;  -- crypt(), gen_salt(), gen_random_bytes()
-
 
 -- ---------------------------------------------------------------------------
 -- 1. posts: RLS включён, политик нет, прав у anon/authenticated нет.
@@ -84,131 +79,78 @@ $$;
 
 
 -- ---------------------------------------------------------------------------
--- 3. PIN кабинета. Ключ — ID команды FPL (entry_id): кабинет знает его
---    по имени менеджера из админ-таблицы.
+-- 3. Защита входа от перебора. Ключ — ID команды FPL (entry_id): кабинет
+--    знает его по имени менеджера из админ-таблицы.
 -- ---------------------------------------------------------------------------
-create table if not exists public.cabinet_pins (
-    entry_id         bigint primary key,
-    pin_hash         text        not null,        -- bcrypt, сам PIN не хранится
+create table if not exists public.cabinet_login_guard (
+    entry_id         bigint      primary key,
     failed_attempts  smallint    not null default 0,
     lock_level       smallint    not null default 0,  -- сколько блокировок подряд
     locked_until     timestamptz,
-    issued_at        timestamptz not null default now()
+    updated_at       timestamptz not null default now()
 );
 
-alter table public.cabinet_pins enable row level security;
-revoke all on public.cabinet_pins from anon, authenticated;
+alter table public.cabinet_login_guard enable row level security;
+revoke all on public.cabinet_login_guard from anon, authenticated;
 
 
--- Проверка PIN. Возвращает 'ok' | 'wrong' | 'locked' | 'no_pin'.
--- Вызывает только кабинет service-ключом: POST /rest/v1/rpc/cabinet_check_pin
-create or replace function public.cabinet_check_pin(p_entry_id bigint, p_pin text)
+-- Кабинет сверяет PIN сам и сообщает результат: p_ok = true/false.
+-- Возвращает 'ok' | 'wrong' | 'locked'. Пока менеджер заблокирован,
+-- ответ 'locked' даже при верном PIN.
+-- Вызывает только кабинет service-ключом: POST /rest/v1/rpc/cabinet_login_attempt
+create or replace function public.cabinet_login_attempt(p_entry_id bigint, p_ok boolean)
 returns text
 language plpgsql
 volatile
-set search_path = public, extensions
+set search_path = public
 as $$
 declare
-    r public.cabinet_pins%rowtype;
+    r public.cabinet_login_guard%rowtype;
 begin
+    insert into public.cabinet_login_guard (entry_id)
+    values (p_entry_id)
+    on conflict (entry_id) do nothing;
+
     select * into r
-      from public.cabinet_pins
+      from public.cabinet_login_guard
      where entry_id = p_entry_id
        for update;
-
-    if not found then
-        return 'no_pin';
-    end if;
 
     if r.locked_until is not null and r.locked_until > now() then
         return 'locked';
     end if;
 
-    if r.pin_hash = crypt(coalesce(p_pin, ''), r.pin_hash) then
-        update public.cabinet_pins
-           set failed_attempts = 0, lock_level = 0, locked_until = null
+    if p_ok then
+        update public.cabinet_login_guard
+           set failed_attempts = 0, lock_level = 0, locked_until = null, updated_at = now()
          where entry_id = p_entry_id;
         return 'ok';
     end if;
 
     if r.failed_attempts + 1 >= 5 then
         -- 15 мин, 30 мин, 1 ч, 2 ч ... но не больше суток
-        update public.cabinet_pins
+        update public.cabinet_login_guard
            set failed_attempts = 0,
                lock_level = least(r.lock_level + 1, 10),
                locked_until = now() + least(
                    interval '15 minutes' * power(2, least(r.lock_level, 10)),
-                   interval '24 hours')
+                   interval '24 hours'),
+               updated_at = now()
          where entry_id = p_entry_id;
         return 'locked';
     end if;
 
-    update public.cabinet_pins
-       set failed_attempts = r.failed_attempts + 1
+    update public.cabinet_login_guard
+       set failed_attempts = r.failed_attempts + 1, updated_at = now()
      where entry_id = p_entry_id;
     return 'wrong';
 end;
 $$;
 
-
--- Выдача PIN: генерирует случайные 8 цифр, сохраняет хэш и ОДИН РАЗ
--- возвращает PIN открытым текстом. Повторный вызов выдаёт новые PIN,
--- старые перестают работать.
---   select * from public.cabinet_issue_pins();                 -- всем менеджерам текущего сезона
---   select * from public.cabinet_issue_pins(array[1937895]);   -- одному (потерял PIN)
-create or replace function public.cabinet_issue_pins(p_entry_ids bigint[] default null)
-returns table (entry_id bigint, manager_name text, team_name text, league text, pin text)
-language plpgsql
-volatile
-set search_path = public, extensions
-as $$
-#variable_conflict use_column
-begin
-    return query
-    with gen as (
-        select m.entry_id,
-               m.manager_name,
-               m.team_name,
-               se.league_slug,
-               lpad(
-                   ((('x' || lpad(encode(gen_random_bytes(4), 'hex'), 16, '0'))::bit(64)::bigint
-                     % 100000000))::text,
-                   8, '0') as pin
-          from public.managers m
-          left join public.season_entries se
-                 on se.entry_id = m.entry_id
-                and se.season_id = (select s.id from public.seasons s where s.is_current)
-         where (p_entry_ids is null and se.entry_id is not null)
-            or m.entry_id = any (p_entry_ids)
-    ),
-    saved as (
-        insert into public.cabinet_pins as c
-               (entry_id, pin_hash, failed_attempts, lock_level, locked_until, issued_at)
-        select g.entry_id, crypt(g.pin, gen_salt('bf', 8)), 0, 0, null, now()
-          from gen g
-        on conflict (entry_id) do update
-           set pin_hash = excluded.pin_hash,
-               failed_attempts = 0,
-               lock_level = 0,
-               locked_until = null,
-               issued_at = now()
-        returning c.entry_id
-    )
-    select g.entry_id, g.manager_name, g.team_name, g.league_slug, g.pin
-      from gen g
-      join saved s on s.entry_id = g.entry_id
-     order by g.league_slug nulls last, g.manager_name;
-end;
-$$;
-
 -- Supabase по умолчанию даёт anon право вызывать любые функции в public.
--- Эти две — только для service_role (кабинет) и владельца (SQL Editor).
-revoke execute on function public.cabinet_check_pin(bigint, text)  from public, anon, authenticated;
-revoke execute on function public.cabinet_issue_pins(bigint[])     from public, anon, authenticated;
-grant  execute on function public.cabinet_check_pin(bigint, text)  to service_role;
--- cabinet_issue_pins намеренно НЕ выдаётся даже service_role:
--- PIN выпускает только владелец проекта из SQL Editor.
-revoke execute on function public.cabinet_issue_pins(bigint[])     from service_role;
+-- Эта — только для service_role (кабинет).
+revoke execute on function public.cabinet_login_attempt(bigint, boolean) from public, anon, authenticated;
+grant  execute on function public.cabinet_login_attempt(bigint, boolean) to service_role;
 
 
 -- ============================================================================
@@ -219,5 +161,5 @@ select table_name, grantee, privilege_type
   from information_schema.role_table_grants
  where grantee in ('anon', 'authenticated')
    and table_schema = 'public'
-   and table_name in ('posts', 'ai_insights', 'cabinet_pins')
+   and table_name in ('posts', 'ai_insights', 'cabinet_login_guard')
  order by table_name, grantee, privilege_type;
