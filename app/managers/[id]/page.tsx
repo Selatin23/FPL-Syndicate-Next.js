@@ -1,3 +1,4 @@
+import { pageMeta } from '@/lib/seo';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
@@ -16,7 +17,13 @@ const parseId = (raw: string) => (/^\d{1,12}$/.test(raw) ? Number(raw) : null);
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const id = parseId((await params).id);
   const page = id === null ? null : await getManagerPage(id);
-  return { title: page ? `${page.manager.manager_name} · ${page.manager.team_name}` : 'Менеджер' };
+  if (!page || id === null) return { title: 'Менеджер' };
+  const { manager, entry, league } = page;
+  const parts = [`Команда «${manager.team_name}»`];
+  if (league) parts.push(`лига ${league.name}`);
+  if (entry?.league_position) parts.push(`${entry.league_position}-е место`);
+  if (entry) parts.push(`${entry.h2h_points} очков H2H`);
+  return pageMeta(manager.manager_name, `${parts.join(' · ')}. Профиль, форма и ответы на пресс-конференциях.`, `/managers/${id}`);
 }
 
 // Фишки FPL в профиле. Использованная показывает туры, где её сыграли.

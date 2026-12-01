@@ -161,8 +161,8 @@ button.act { cursor: pointer; }
 .bubble-q { align-self: flex-start; background: var(--card-2); border-radius: 18px 18px 18px 6px; }
 .bubble-row { align-self: flex-end; max-width: 86%; display: flex; gap: 8px; align-items: flex-end; }
 .bubble-row .bubble { max-width: none; }
-.bubble-a { background: var(--bubble-me); border-radius: 18px 18px 6px 18px; }
-.bubble-author { font-size: 12px; font-weight: 600; margin-bottom: 2px; }
+.bubble-a { background: var(--bubble-me); border-radius: 18px 18px 6px 18px; font-style: italic; }
+.bubble-author { font-size: 12px; font-weight: 600; margin-bottom: 2px; font-style: normal; }
 .bubble-author-q { color: var(--blue); }
 .bubble-author-a { color: var(--accent); }
 .bubble-spacer { width: 32px; flex: none; }
@@ -225,7 +225,7 @@ a.badge:hover { color: var(--text); background: var(--line); }
 .qa { display: flex; flex-direction: column; gap: 6px; }
 .qa .meta { font-size: 12px; }
 .qa-q { font-size: 14px; color: var(--text-2); line-height: 1.4; }
-.qa-a { font-size: 15px; line-height: 1.45; background: var(--bubble-me); border-radius: 14px; padding: 10px 12px; }
+.qa-a { font-style: italic; font-size: 15px; line-height: 1.45; background: var(--bubble-me); border-radius: 14px; padding: 10px 12px; }
 .ach { display: flex; flex-direction: column; gap: 10px; font-size: 14px; }
 .ach-top { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
 .ach-row { display: flex; justify-content: space-between; gap: 12px; }

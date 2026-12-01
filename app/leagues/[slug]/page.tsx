@@ -1,3 +1,4 @@
+import { pageMeta } from '@/lib/seo';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
@@ -18,7 +19,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   const ctx = await getSiteContext();
   const league = ctx.leagues.find((l) => l.slug === slug);
-  return { title: league ? `Лига ${league.name}` : 'Лига' };
+  if (!league) return { title: 'Лига' };
+  return pageMeta(`Лига ${league.name}`, `H2H-лига ${league.name} синдиката FPL: таблица, матчи тура и посты менеджеров.`, `/leagues/${slug}`);
 }
 
 export default async function LeaguePage({ params, searchParams }: Props) {
