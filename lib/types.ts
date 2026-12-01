@@ -171,7 +171,9 @@ export type FeedKind =
   | 'league_leader'
   | 'press_conference'
   | 'announcement'
-  | 'manager_post';
+  | 'manager_post'
+  | 'gw_preview'
+  | 'derby';
 
 export interface FeedPost {
   id: string;

@@ -39,6 +39,14 @@ export function timeLeft(iso: string | null, now = Date.now()): string | null {
   return `осталось ${Math.floor(h / 24)} дн.`;
 }
 
+/** «сб, 6 декабря, 18:30» — дедлайн тура по времени Алматы. */
+export function fmtDeadline(iso: string | null | undefined): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleString('ru-RU', { weekday: 'short', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Almaty' });
+}
+
 export const ordinal = (n: number | null | undefined) => (n == null ? '—' : `${n}-е`);
 
 export const CHIP_NAMES: Record<string, string> = {

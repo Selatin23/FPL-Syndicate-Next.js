@@ -21,6 +21,7 @@ def _fake_world(monkeypatch):
     events = [{"id": gw, "deadline_time": f"2026-{8 + (gw - 1) // 5:02d}-{1 + (gw - 1) % 5 * 5:02d}T10:00:00Z",
                "finished": gw <= GWS_DONE, "data_checked": gw <= GWS_DONE,
                "is_current": gw == GWS_DONE, "is_next": gw == GWS_DONE + 1} for gw in range(1, 39)]
+    events[GWS_DONE]["deadline_time"] = "2099-01-01T10:00:00Z"  # дедлайн следующего тура впереди → анонсы
     boot = {"events": events, "elements": [{"id": 1, "web_name": "Haaland"}, {"id": 2, "web_name": "Salah"}]}
 
     monkeypatch.setattr(sync, "load_roster_source", lambda path, url: roster)
@@ -85,6 +86,13 @@ def test_full_sync_dry_run(monkeypatch):
     summary_post = next(p for p in captured["feed_posts"] if p["kind"] == "gw_summary")
     assert summary_post["payload"]["most_captained"] == "Haaland"
     assert captured["press_questions"] and captured["press_conferences"]
+
+    # Анонсы следующего тура: превью + два дерби из разных лиг с голосованием
+    previews = [p for p in captured["feed_posts"] if p["kind"] in ("gw_preview", "derby")]
+    assert {p["gw"] for p in previews} == {GWS_DONE + 1}
+    derbies = [p for p in previews if p["kind"] == "derby"]
+    assert len(derbies) == 2 and {d["league_slug"] for d in derbies} == {"a-1", "b-1"}
+    assert derbies[0]["payload"]["poll"] == {"options": ["a", "draw", "b"], "closes_at": "2099-01-01T10:00:00Z"}
 
     # Никаких приватных полей нигде
     for rows in captured.values():

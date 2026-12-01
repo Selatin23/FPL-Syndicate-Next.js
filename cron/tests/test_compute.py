@@ -139,3 +139,28 @@ def test_repo_roster_file_is_valid():
     # Имена в UTF-8, без «кракозябр» от неверной кодировки
     text = DEFAULT_ROSTER_FILE.read_text(encoding="utf-8")
     assert "�" not in text and "Сермухан" in text
+
+
+def test_preview_picks_top_clash_and_polls():
+    from fpl_sync.compute import Standing
+    from fpl_sync.feed import build_preview_feed, derby_label
+
+    managers = {e: ManagerInfo(f"M{e}", f"T{e}", "A-1") for e in range(1, 7)}
+    table = [Standing(e, h2h_points=30 - 3 * i, position=i + 1, form="WWLDW") for i, e in enumerate(range(1, 7))]
+    matches = {"a-1": [Match(6, 1, 2, None, None), Match(6, 3, 6, None, None), Match(6, 4, 5, None, None),
+                       Match(5, 1, 3, 50, 40)]}
+    kwargs = dict(season_id="2026-27", gw=6, deadline="2026-12-05T11:00:00Z", managers=managers,
+                  matches_by_league=matches, league_names={"a-1": "A-1"}, league_tier={"a-1": 2},
+                  standings={"a-1": table}, recent_points={1: 150, 4: 190}, published_at="2026-12-02T10:00:00Z")
+    posts = build_preview_feed(**kwargs)
+    assert posts == build_preview_feed(**kwargs)
+    preview = next(p for p in posts if p["kind"] == "gw_preview")
+    assert preview["payload"]["matches_count"] == 3 and preview["payload"]["in_form"]["entry_id"] == 4
+    assert preview["body"].startswith("3 матча H2H в 1 лиге")
+    derby = next(p for p in posts if p["kind"] == "derby")
+    assert (derby["payload"]["a"]["entry_id"], derby["payload"]["b"]["entry_id"]) == (1, 2)
+    assert derby["title"] == "Дерби тура · Битва за первое место"
+    assert derby["payload"]["poll"]["options"] == ["a", "draw", "b"]
+    assert derby_label(4, 5, 10, 10) == "Равные по очкам"
+    # Матчей тура нет — анонсов нет
+    assert build_preview_feed(**{**kwargs, "gw": 7}) == []
