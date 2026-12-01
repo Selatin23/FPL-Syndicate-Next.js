@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import type { Metadata } from 'next';
-import { getSiteContext, getTournaments } from '@/lib/data';
+import { getSiteContext, getStatusBoard, getTournaments } from '@/lib/data';
+import { StatusBoard } from '@/components/StatusBoard';
 import { BackHeader, DemoBanner, EmptyState } from '@/components/Chrome';
 import { Avatar } from '@/components/Avatar';
 import { SquidIcon } from '@/components/Icons';
@@ -10,18 +11,21 @@ export const revalidate = 300;
 export const metadata: Metadata = { title: 'Турниры' };
 
 export default async function TournamentsPage() {
-  const [ctx, data] = await Promise.all([getSiteContext(), getTournaments()]);
+  const [ctx, data, status] = await Promise.all([getSiteContext(), getTournaments(), getStatusBoard()]);
   const current = data.cycles.find((c) => c.end_gw === null);
   const finished = data.cycles.filter((c) => c.end_gw !== null);
   const total = ctx.leagues.reduce((s, l) => s + l.managers_count, 0);
   const qual = data.cups.filter((c) => c.competition === 'qualification');
-  const finals = data.cups.filter((c) => c.competition !== 'qualification');
+  const champions = data.cups.filter((c) => c.competition === 'champions');
+  const conference = data.cups.filter((c) => c.competition === 'conference');
 
   return (
     <>
       <BackHeader title="Турниры" />
       <DemoBanner ctx={ctx} />
       <main className="cards">
+        <StatusBoard board={status} />
+
         <section className="card card-pad">
           <div className="card-head card-head-flat">
             <span className="av av-icon" style={{ background: 'var(--orange)' }}><SquidIcon size={20} /></span>
@@ -62,7 +66,8 @@ export default async function TournamentsPage() {
         <section className="card card-pad">
           <h2 className="h">Еврокубки</h2>
           {data.cups.length === 0 && <EmptyState>Квалификация ещё не началась.</EmptyState>}
-          {finals.length > 0 && <CupTable title="Финальная часть" rows={finals} pointsKey="final_points" />}
+          {champions.length > 0 && <CupTable title="Лига Чемпионов" rows={champions} pointsKey="final_points" />}
+          {conference.length > 0 && <CupTable title="Лига Конференций" rows={conference} pointsKey="final_points" />}
           {qual.length > 0 && <CupTable title="Квалификация" rows={qual} pointsKey="qual_points" />}
         </section>
       </main>
@@ -82,12 +87,22 @@ function CupTable({ title, rows, pointsKey }: {
         <Link key={c.entry_id} href={`/managers/${c.entry_id}`} className="cup-row">
           <span className="trow-pos">{c.position ?? '—'}</span>
           <span className="cup-name">{c.manager?.team_name ?? c.entry_id}</span>
-          <span className={`cup-dir ${c.direction === 'champions' || c.competition === 'champions' ? 'cup-ucl' : c.direction === 'conference' || c.competition === 'conference' ? 'cup-uecl' : ''}`}>
-            {c.competition === 'qualification' ? (c.direction === 'champions' ? 'ЛЧ' : c.direction === 'conference' ? 'ЛК' : '') : (c.status ?? '')}
+          <span className={`cup-dir ${cupSide(c) === 'ucl' ? 'cup-ucl' : cupSide(c) === 'uecl' ? 'cup-uecl' : ''}`}>
+            {c.competition === 'qualification' ? (cupSide(c) === 'ucl' ? 'ЛЧ' : cupSide(c) === 'uecl' ? 'ЛК' : '') : (c.status ?? '')}
           </span>
           <span className="r">{fmtInt(c[pointsKey])}</span>
         </Link>
       ))}
     </div>
   );
+}
+
+/** Синк пишет направление по-русски («Лига Чемпионов»), демо-данные раньше писали 'champions'. */
+function cupSide(c: { competition: string; direction: string | null }): 'ucl' | 'uecl' | null {
+  if (c.competition === 'champions') return 'ucl';
+  if (c.competition === 'conference') return 'uecl';
+  const d = (c.direction ?? '').toLowerCase();
+  if (d.includes('чемпион') || d === 'champions') return 'ucl';
+  if (d.includes('конференц') || d === 'conference') return 'uecl';
+  return null;
 }

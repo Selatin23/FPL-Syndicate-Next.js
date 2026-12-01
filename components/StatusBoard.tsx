@@ -1,9 +1,8 @@
 import Link from 'next/link';
 import type { StatusBoard as Board, StatusTopRow } from '@/lib/data';
-import { fmtDec, fmtInt, fmtTenge } from '@/lib/format';
+import { fmtDec, fmtInt } from '@/lib/format';
 
-// Дашборд «Статус» из старого Streamlit: рейтинг лиг, «Игра в кальмара»,
-// топ-3 по очкам за сезон, за текущий тур и по стоимости состава.
+// Дашборд «Статус» из старого Streamlit: рейтинг лиг и топ-3 по очкам за сезон, за текущий тур и по стоимости состава.
 
 /** Плавный переход от зелёного (сильнейшая лига) к красному (слабейшая), как в Streamlit. */
 function gradColor(rank: number, total: number): string {
@@ -15,7 +14,7 @@ function gradColor(rank: number, total: number): string {
 }
 
 export function StatusBoard({ board }: { board: Board }) {
-  const { gw, divisions, squid, classicTop, gwTop, valueTop } = board;
+  const { gw, divisions, classicTop, gwTop, valueTop } = board;
   return (
     <section className="card card-pad" aria-labelledby="status-h">
       <h2 className="h" id="status-h">Статус синдиката</h2>
@@ -35,18 +34,6 @@ export function StatusBoard({ board }: { board: Board }) {
         )}
       </div>
 
-      <div className="status-block">
-        <div className="status-title">Игра в кальмара{squid ? ` · цикл №${squid.cycle.cycle}` : ''}</div>
-        {!squid ? <p className="meta">Расчёт станет доступен после первого тура.</p> : (
-          <div className="status-metrics">
-            <Metric label="Выбыли" value={fmtInt(squid.dead)} />
-            <Metric label="В живых" value={fmtInt(squid.cycle.alive_count)} />
-            <Metric label={`Средний GW${squid.cycle.last_gw}`} value={fmtDec(squid.cycle.last_avg)} />
-            <Metric label="Банк" value={fmtTenge(squid.cycle.bank)} />
-          </div>
-        )}
-      </div>
-
       <TopBlock title="Classic League · топ-3" rows={classicTop} unit="очк."
         empty="Появится после первого сыгранного тура." />
       <TopBlock title={`Максимум очков за тур${gw ? ` · GW${gw}` : ''}`} badge="20k" rows={gwTop} unit="очк."
@@ -54,15 +41,6 @@ export function StatusBoard({ board }: { board: Board }) {
       <TopBlock title="Самая дорогая команда" badge="20k" rows={valueTop} fmt={(v) => `${v.toFixed(1)}m`}
         empty="Стоимость составов появится, когда FPL отдаст данные первого тура." />
     </section>
-  );
-}
-
-function Metric({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="stat stat-flat">
-      <div className="meta">{label}</div>
-      <div className="stat-value">{value}</div>
-    </div>
   );
 }
 

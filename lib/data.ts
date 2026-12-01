@@ -251,7 +251,7 @@ export async function getTournaments(): Promise<TournamentsPage> {
   const sid = ctx.season.id;
   const [cycles, cups] = await Promise.all([
     src.rows({ table: 'squid_cycles', where: [['eq', 'season_id', sid]], order: [['cycle', 'desc']] }),
-    src.rows({ table: 'cup_entries', where: [['eq', 'season_id', sid]], order: [['position', 'asc']], limit: 48 }),
+    src.rows({ table: 'cup_entries', where: [['eq', 'season_id', sid]], order: [['position', 'asc']] }),
   ]);
   const current = cycles.find((c) => c.end_gw === null);
   const alivePlayers = current
@@ -268,7 +268,7 @@ export async function getTournaments(): Promise<TournamentsPage> {
 }
 
 // ---------------------------------------------------------------------------
-// Дашборд «Статус» (перенесён из Streamlit во вкладку «Кабинет»)
+// Дашборд «Статус» (перенесён из Streamlit во вкладку «Турниры»)
 // ---------------------------------------------------------------------------
 
 export interface StatusTopRow {
@@ -281,7 +281,6 @@ export interface StatusBoard {
   gw: number | null;
   /** Лиги по среднему числу очков за сезон (Total), от сильной к слабой. */
   divisions: { league: League; avgTotal: number }[];
-  squid: { cycle: SquidCycle; dead: number } | null;
   classicTop: StatusTopRow[];
   gwTop: StatusTopRow[];
   valueTop: StatusTopRow[];
@@ -290,13 +289,12 @@ export interface StatusBoard {
 export async function getStatusBoard(): Promise<StatusBoard> {
   const ctx = await getSiteContext();
   const gw = ctx.currentGw?.gw ?? null;
-  const empty: StatusBoard = { gw, divisions: [], squid: null, classicTop: [], gwTop: [], valueTop: [] };
+  const empty: StatusBoard = { gw, divisions: [], classicTop: [], gwTop: [], valueTop: [] };
   if (!ctx.season) return empty;
   const src = await getSource();
   const sid = ctx.season.id;
-  const [entries, cycles, scores] = await Promise.all([
+  const [entries, scores] = await Promise.all([
     src.rows({ table: 'season_entries', where: [['eq', 'season_id', sid]] }),
-    src.rows({ table: 'squid_cycles', where: [['eq', 'season_id', sid]], order: [['cycle', 'desc']], limit: 1 }),
     gw === null ? Promise.resolve([] as GwScore[])
       : src.rows({ table: 'gw_scores', where: [['eq', 'season_id', sid], ['eq', 'gw', gw]], order: [['points', 'desc']], limit: 3 }),
   ]);
@@ -337,11 +335,9 @@ export async function getStatusBoard(): Promise<StatusBoard> {
     return manager ? [{ manager, league: entry ? leagueOf(entry.league_slug) : undefined, value: v }] : [];
   };
 
-  const cycle = cycles[0];
   return {
     gw,
     divisions,
-    squid: cycle && cycle.last_gw !== null ? { cycle, dead: Math.max(0, entries.length - cycle.alive_count) } : null,
     classicTop: classic.flatMap((x) => row(x.e.entry_id, x.v)),
     gwTop: scores.flatMap((s) => row(s.entry_id, s.points)),
     valueTop: value.flatMap((x) => row(x.e.entry_id, x.v)),

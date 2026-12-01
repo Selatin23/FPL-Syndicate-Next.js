@@ -242,10 +242,13 @@ function build(now: number): Db {
   }));
 
   // --- Еврокубки: квалификация по сумме очков --------------------------------
-  const cups: CupEntry[] = [...entries].sort((a, b) => b.total_points - a.total_points).slice(0, 48).map((e, i) => ({
+  // Как в синке: топ-10 каждой лиги по очкам идут в Лигу Чемпионов, остальные — в Лигу Конференций.
+  const clIds = new Set(LEAGUES.flatMap(([, slug]) => entries.filter((e) => e.league_slug === slug)
+    .sort((a, b) => b.total_points - a.total_points).slice(0, 10).map((e) => e.entry_id)));
+  const cups: CupEntry[] = [...entries].sort((a, b) => b.total_points - a.total_points).map((e, i) => ({
     season_id: SEASON, entry_id: e.entry_id, competition: 'qualification',
-    direction: i < 16 ? 'champions' : i < 32 ? 'conference' : null, qual_points: e.total_points,
-    final_points: 0, status: 'Участвует', position: i + 1,
+    direction: clIds.has(e.entry_id) ? 'Лига Чемпионов' : 'Лига Конференций', qual_points: e.total_points,
+    final_points: 0, status: 'Квалификация', position: i + 1,
   }));
 
   // --- Достижения --------------------------------------------------------------
