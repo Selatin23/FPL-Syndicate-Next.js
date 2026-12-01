@@ -19,6 +19,7 @@ export default async function ManagersPage() {
           manager_name: manager.manager_name,
           team_name: manager.team_name,
           initials: manager.initials,
+          badge_url: manager.badge_url ?? null,
           league: league?.name ?? '',
           rank: entry.syndicate_rank,
           total: entry.total_points,

@@ -98,3 +98,13 @@ def test_full_sync_dry_run(monkeypatch):
     for rows in captured.values():
         for r in rows:
             assert not {"phone_number", "payment_status", "pin"} & set(r)
+
+
+def test_badge_url_only_from_fpl():
+    from fpl_sync.sync import badge_url
+
+    ok = "https://fantasy.premierleague.com/gcs/plfpl-production-adobe-approved/plfpl-production/1/x.png"
+    assert badge_url({"club_badge_src": ok}) == ok
+    assert badge_url({"club_badge_src": None}) is None
+    assert badge_url({}) is None
+    assert badge_url({"club_badge_src": "https://evil.example/x.png"}) is None

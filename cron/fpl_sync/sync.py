@@ -37,6 +37,17 @@ def initials(name: str) -> str:
     return "".join(p[0] for p in parts[:2]).upper() or "?"
 
 
+BADGE_PREFIX = "https://fantasy.premierleague.com/"
+
+
+def badge_url(entry: dict) -> str | None:
+    """Эмблема команды из entry/{id}/ (club_badge_src). Берём только картинки с сайта FPL."""
+    src = entry.get("club_badge_src")
+    if isinstance(src, str) and src.startswith(BADGE_PREFIX):
+        return src
+    return None
+
+
 def run() -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     cfg = load_config()
@@ -173,8 +184,16 @@ def _sync(cfg, db: Supabase, errors: list[str]) -> dict:
         managers[e] = ManagerInfo(name, team, league_of[e])
         # bio не передаём: его пишет кабинет, cron не должен затирать
         manager_rows.append({"entry_id": e, "manager_name": name, "team_name": team,
-                             "initials": initials(name), "updated_at": _now()})
-    db.upsert("managers", manager_rows, "entry_id")
+                             "initials": initials(name), "badge_url": badge_url(ent),
+                             "updated_at": _now()})
+    try:
+        db.upsert("managers", manager_rows, "entry_id")
+    except SupabaseError as exc:
+        # Миграция с колонкой badge_url ещё не применена — пишем без эмблем, синк не роняем.
+        if "badge_url" not in str(exc):
+            raise
+        errors.append("managers.badge_url: колонки нет, примените миграцию 20261201190000_manager_badges.sql")
+        db.upsert("managers", [{k: v for k, v in r.items() if k != "badge_url"} for r in manager_rows], "entry_id")
 
     entry_rows = []
     for e in ids:
