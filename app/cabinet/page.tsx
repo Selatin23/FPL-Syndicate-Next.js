@@ -101,7 +101,7 @@ async function Dashboard({ user, demo }: { user: CabinetUser; demo: boolean }) {
                 {questions.map((q) => (
                   <div key={q.id} className="qa">
                     <div className="bubble bubble-q">{q.question}</div>
-                    <AnswerForm questionId={q.id} initialAnswer={q.answer} />
+                    <AnswerForm questionId={q.id} initialAnswer={q.answer} options={q.options} />
                   </div>
                 ))}
               </div>

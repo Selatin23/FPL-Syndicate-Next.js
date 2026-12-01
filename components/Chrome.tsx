@@ -9,7 +9,8 @@ export function TopBar({ ctx }: { ctx: SiteContext }) {
   return (
     <header className="topbar">
       <Link href="/" className="brand" aria-label="Syndicate — на главную">
-        <span className="brand-mark">S</span>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/brand/logo-128.webp" alt="" width={36} height={36} className="brand-mark" />
         <span className="brand-name">Syndicate</span>
       </Link>
       <span className="chip chip-muted" title={ctx.season?.label}>

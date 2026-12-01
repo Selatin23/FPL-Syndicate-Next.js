@@ -270,16 +270,18 @@ function build(now: number): Db {
     conf('mock-conf-13-streak', 13, danir, 'losing_streak', 'open', 2, 31),
     conf('mock-conf-9-best', 9, arman, 'best_gw', 'answered', 24 * 29, -24 * 27),
   ];
-  const q = (conference_id: string, position: number, question: string, answer: string | null): PressQuestion => ({
-    id: `${conference_id}-q${position}`, conference_id, position, question, answer, answered_at: answer ? new Date(now - HOUR).toISOString() : null,
+  const q = (conference_id: string, position: number, question: string, answer: string | null, options: string[] = []): PressQuestion => ({
+    id: `${conference_id}-q${position}`, conference_id, position, question, options, answer, answered_at: answer ? new Date(now - HOUR).toISOString() : null,
   });
   const questions: PressQuestion[] = [
     q('mock-conf-13-best', 1, '112 очков — лучший результат синдиката в GW13. Что сработало?',
       'Тройной капитан на Холанда и наконец-то перестал менять вратаря каждую неделю. Лучший тур в карьере — нет, в прошлом сезоне было 124, но этот самый приятный.'),
     q('mock-conf-13-best', 2, 'Кого из соперников по лиге вы опасаетесь больше всего?',
       'Ерлана. Он молчит, не пишет в чат и стабильно набирает 65+. Таких я боюсь.'),
-    q('mock-conf-13-streak', 1, '3 поражения подряд в H2H. Что пошло не так?', null),
-    q('mock-conf-13-streak', 2, 'Что поменяете в составе к следующему туру?', null),
+    q('mock-conf-13-streak', 1, '3 поражения подряд в H2H. Что пошло не так?', null,
+      ['Капитаны подвели, а соперники будто знали мой состав.', 'Это часть плана. Результат придёт, наберитесь терпения.']),
+    q('mock-conf-13-streak', 2, 'Что поменяете в составе к следующему туру?', null,
+      ['Трансферы уже готовы, следующий тур будет другим.', 'Ничего. Состав сильный, серия прервётся сама.']),
     q('mock-conf-9-best', 1, 'Минус 8 за трансферы и всё равно победа. Оправдан риск?',
       'Оправдан, если капитан забивает. Если нет — вы бы меня об этом не спрашивали.'),
   ];

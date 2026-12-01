@@ -159,6 +159,8 @@ export interface PressQuestion {
   conference_id: string;
   position: number;
   question: string;
+  /** Два готовых варианта ответа. Третий — свой текст. До миграции 20261201170000 колонки нет. */
+  options?: string[] | null;
   answer: string | null;
   answered_at: string | null;
 }

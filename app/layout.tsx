@@ -7,8 +7,10 @@ const inter = Inter({ subsets: ['latin', 'cyrillic'], variable: '--font-inter', 
 const unbounded = Unbounded({ subsets: ['latin', 'cyrillic'], weight: ['500', '700'], variable: '--font-unbounded', display: 'swap' });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? 'https://fpl-syndicate.vercel.app'),
   title: { default: 'FPL Syndicate', template: '%s · FPL Syndicate' },
   description: 'Лента, лиги и менеджеры FPL-синдиката: 180 менеджеров, 9 H2H-лиг.',
+  openGraph: { siteName: 'FPL Syndicate', images: [{ url: '/brand/icon-512.png', width: 512, height: 512 }] },
 };
 
 export const viewport: Viewport = {

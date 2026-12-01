@@ -44,17 +44,44 @@ export function LoginForm({ options }: { options: LoginOption[] }) {
   );
 }
 
-export function AnswerForm({ questionId, initialAnswer }: { questionId: string; initialAnswer: string | null }) {
+export function AnswerForm({ questionId, initialAnswer, options }: {
+  questionId: string; initialAnswer: string | null; options?: string[] | null;
+}) {
   const [state, action, busy] = useActionState(answerQuestion, initial);
-  const [value, setValue] = useState(initialAnswer ?? '');
+  const presets = (options ?? []).filter(Boolean).slice(0, 2);
+  const startPick = initialAnswer && presets.includes(initialAnswer) ? presets.indexOf(initialAnswer)
+    : initialAnswer || presets.length === 0 ? CUSTOM : null;
+  const [pick, setPick] = useState<number | null>(startPick);
+  const [custom, setCustom] = useState(initialAnswer && !presets.includes(initialAnswer) ? initialAnswer : '');
+  const answer = pick === CUSTOM ? custom : pick !== null ? presets[pick] : '';
+  const name = `pick-${questionId}`;
+
   return (
     <form action={action} className="form form-tight">
       <input type="hidden" name="question_id" value={questionId} />
-      <textarea name="answer" className="input textarea" rows={3} maxLength={1000} required
-        placeholder="Ваш ответ — его увидит весь синдикат" value={value} onChange={(e) => setValue(e.target.value)} />
+      {presets.length > 0 && (
+        <fieldset className="choices">
+          <legend className="sr-only">Вариант ответа</legend>
+          {presets.map((o, i) => (
+            <label key={i} className="choice">
+              <input type="radio" name={name} checked={pick === i} onChange={() => setPick(i)} />
+              <span>{o}</span>
+            </label>
+          ))}
+          <label className="choice choice-own">
+            <input type="radio" name={name} checked={pick === CUSTOM} onChange={() => setPick(CUSTOM)} />
+            <span>Свой вариант</span>
+          </label>
+        </fieldset>
+      )}
+      {pick === CUSTOM ? (
+        <textarea name="answer" className="input textarea" rows={3} maxLength={1000} required
+          autoFocus={presets.length > 0 && !initialAnswer}
+          placeholder="Ваш ответ — его увидит весь синдикат" value={custom} onChange={(e) => setCustom(e.target.value)} />
+      ) : <input type="hidden" name="answer" value={answer} />}
       <div className="form-row">
-        <span className="meta">{value.length}/1000</span>
-        <button className="btn btn-primary btn-inline" disabled={busy || !value.trim()}>
+        <span className="meta">{pick === CUSTOM ? `${custom.length}/1000` : presets.length ? 'Ответ увидит весь синдикат' : ''}</span>
+        <button className="btn btn-primary btn-inline" disabled={busy || !answer.trim() || answer === initialAnswer}>
           {busy ? 'Публикую…' : initialAnswer ? 'Обновить ответ' : 'Ответить'}
         </button>
       </div>
@@ -62,6 +89,8 @@ export function AnswerForm({ questionId, initialAnswer }: { questionId: string; 
     </form>
   );
 }
+
+const CUSTOM = -1;
 
 export function BioForm({ bio }: { bio: string | null }) {
   const [state, action, busy] = useActionState(saveBio, initial);

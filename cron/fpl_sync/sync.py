@@ -20,7 +20,7 @@ from .config import load_config
 from .constants import LEAGUE_BY_NAME, LEAGUES, PRIZE_LEAGUE, TOTAL_GWS
 from .feed import ManagerInfo, build_gw_feed
 from .roster import load_roster_source
-from .supabase_rest import Supabase
+from .supabase_rest import Supabase, SupabaseError
 
 log = logging.getLogger("fpl_sync")
 
@@ -339,7 +339,15 @@ def _sync(cfg, db: Supabase, errors: list[str]) -> dict:
         )
         # ignore_duplicates: не трогаем ответы, лайки и модерацию у уже созданного
         db.upsert("press_conferences", feed.conferences, "dedupe_key", ignore_duplicates=True)
-        db.upsert("press_questions", feed.questions, "conference_id,position", ignore_duplicates=True)
+        try:
+            db.upsert("press_questions", feed.questions, "conference_id,position", ignore_duplicates=True)
+        except SupabaseError as exc:
+            # Миграция 20261201170000 (колонка options) ещё не применена: пишем без вариантов.
+            if "options" not in str(exc):
+                raise
+            log.warning("press_questions.options нет в базе, вопросы без вариантов ответа")
+            db.upsert("press_questions", [{k: v for k, v in q.items() if k != "options"} for q in feed.questions],
+                      "conference_id,position", ignore_duplicates=True)
         db.upsert("feed_posts", feed.posts, "dedupe_key", ignore_duplicates=True)
 
     # Просроченные пресс-конференции без ответа
