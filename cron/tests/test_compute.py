@@ -139,3 +139,14 @@ def test_repo_roster_file_is_valid():
     # Имена в UTF-8, без «кракозябр» от неверной кодировки
     text = DEFAULT_ROSTER_FILE.read_text(encoding="utf-8")
     assert "�" not in text and "Сермухан" in text
+
+
+def test_supabase_url_normalized():
+    from fpl_sync.config import normalize_supabase_url as n
+
+    full = "https://abcd1234.supabase.co"
+    assert n(full) == full
+    assert n(full + "/") == full
+    assert n("abcd1234.supabase.co") == full
+    assert n("abcd1234") == full
+    assert n(full + "/rest/v1") == full

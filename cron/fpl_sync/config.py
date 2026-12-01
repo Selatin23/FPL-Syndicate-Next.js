@@ -31,13 +31,27 @@ def _required(name: str) -> str:
     return value
 
 
+def normalize_supabase_url(value: str) -> str:
+    """Принимает https://ref.supabase.co, ref.supabase.co или просто ref проекта."""
+    value = value.strip().rstrip("/")
+    if not value:
+        return value
+    if value.endswith("/rest/v1"):
+        value = value[: -len("/rest/v1")]
+    if "://" not in value:
+        value = f"https://{value}" if "." in value else f"https://{value}.supabase.co"
+    if not value.startswith("https://"):
+        raise ConfigError("SUPABASE_URL должен начинаться с https:// (Project Settings → API → Project URL)")
+    return value
+
+
 def load_config() -> Config:
     dry_run = os.environ.get("DRY_RUN", "").strip().lower() in {"1", "true", "yes"}
     # В режиме DRY_RUN Supabase не нужен: скрипт только считает и печатает сводку
-    url = os.environ.get("SUPABASE_URL", "").strip().rstrip("/")
+    url = normalize_supabase_url(os.environ.get("SUPABASE_URL", ""))
     key = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()
     if not dry_run:
-        url = _required("SUPABASE_URL").rstrip("/")
+        url = normalize_supabase_url(_required("SUPABASE_URL"))
         key = _required("SUPABASE_SERVICE_ROLE_KEY")
     return Config(
         supabase_url=url,
