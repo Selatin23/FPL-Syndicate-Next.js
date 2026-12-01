@@ -1,0 +1,267 @@
+import 'server-only';
+import { cache } from 'react';
+import { getSource, type DemoReason } from './source';
+import type {
+  Achievement, ChipUsed, CupEntry, FeedKind, FeedPost, Gameweek, GwScore, H2HMatch, League, Manager,
+  PressConference, PressQuestion, Season, SeasonEntry, SquidCycle,
+} from './types';
+
+// Все данные экранов. Источник (Supabase или демо) выбирается в lib/source.ts.
+
+export interface SiteContext {
+  isDemo: boolean;
+  demoReason?: DemoReason;
+  season: Season | null;
+  currentGw: Gameweek | null;
+  nextGw: Gameweek | null;
+  leagues: League[];
+}
+
+export const getSiteContext = cache(async (): Promise<SiteContext> => {
+  const src = await getSource();
+  const [season] = await src.rows({ table: 'seasons', where: [['eq', 'is_current', true]], limit: 1 });
+  if (!season) return { isDemo: src.kind === 'mock', demoReason: src.demoReason, season: null, currentGw: null, nextGw: null, leagues: [] };
+  const [gws, leagues] = await Promise.all([
+    src.rows({ table: 'gameweeks', where: [['eq', 'season_id', season.id]], order: [['gw', 'asc']] }),
+    src.rows({ table: 'leagues', where: [['eq', 'season_id', season.id]], order: [['tier_order', 'asc']] }),
+  ]);
+  return {
+    isDemo: src.kind === 'mock',
+    demoReason: src.demoReason,
+    season,
+    currentGw: gws.find((g) => g.is_current) ?? null,
+    nextGw: gws.find((g) => g.is_next) ?? null,
+    leagues,
+  };
+});
+
+async function managersByIds(ids: Iterable<number | null | undefined>): Promise<Map<number, Manager>> {
+  const unique = [...new Set([...ids].filter((x): x is number => typeof x === 'number'))];
+  if (!unique.length) return new Map();
+  const src = await getSource();
+  const rows = await src.rows({ table: 'managers', where: [['in', 'entry_id', unique]] });
+  return new Map(rows.map((m) => [m.entry_id, m]));
+}
+
+// ---------------------------------------------------------------------------
+// Лента
+// ---------------------------------------------------------------------------
+
+export type FeedFilter = 'all' | 'results' | 'press' | 'squid';
+
+export const FEED_FILTERS: { id: FeedFilter; label: string; kinds?: FeedKind[] }[] = [
+  { id: 'all', label: 'Все' },
+  { id: 'results', label: 'Итоги тура', kinds: ['gw_summary', 'h2h_rout', 'league_leader'] },
+  { id: 'press', label: 'Пресс-конференции', kinds: ['press_conference'] },
+  { id: 'squid', label: 'Кальмар', kinds: ['squid_update', 'squid_winner'] },
+];
+
+export interface Conference {
+  conference: PressConference;
+  questions: PressQuestion[];
+}
+
+export interface FeedItem {
+  post: FeedPost;
+  managers: Map<number, Manager>;
+  league: League | null;
+  conference: Conference | null;
+}
+
+const num = (v: unknown) => (typeof v === 'number' ? v : typeof v === 'string' && v !== '' ? Number(v) : null);
+
+async function conferencesByIds(ids: string[]): Promise<Map<string, Conference>> {
+  if (!ids.length) return new Map();
+  const src = await getSource();
+  const [confs, questions] = await Promise.all([
+    src.rows({ table: 'press_conferences', where: [['in', 'id', ids]] }),
+    src.rows({ table: 'press_questions', where: [['in', 'conference_id', ids]], order: [['position', 'asc']] }),
+  ]);
+  return new Map(confs.map((c) => [c.id, { conference: c, questions: questions.filter((q) => q.conference_id === c.id) }]));
+}
+
+async function hydrate(posts: FeedPost[], leagues: League[]): Promise<FeedItem[]> {
+  const ids: (number | null)[] = [];
+  for (const p of posts) {
+    ids.push(p.entry_id, num(p.payload.winner), num(p.payload.loser), num(p.payload.leader), num(p.payload.previous_leader));
+    if (Array.isArray(p.payload.alive_ids)) ids.push(...p.payload.alive_ids.map(num));
+  }
+  const confIds = posts.map((p) => p.conference_id).filter((x): x is string => !!x);
+  const [managers, conferences] = await Promise.all([managersByIds(ids), conferencesByIds(confIds)]);
+  return posts.map((post) => ({
+    post,
+    managers,
+    league: leagues.find((l) => l.slug === post.league_slug) ?? null,
+    conference: post.conference_id ? conferences.get(post.conference_id) ?? null : null,
+  }));
+}
+
+export async function getFeed(opts: { filter?: FeedFilter; leagueSlug?: string; limit?: number } = {}): Promise<FeedItem[]> {
+  const ctx = await getSiteContext();
+  if (!ctx.season) return [];
+  const src = await getSource();
+  const kinds = FEED_FILTERS.find((f) => f.id === opts.filter)?.kinds;
+  const where: Parameters<typeof src.rows>[0]['where'] = [['eq', 'season_id', ctx.season.id]];
+  if (kinds) where.push(['in', 'kind', kinds]);
+  if (opts.leagueSlug) where.push(['eq', 'league_slug', opts.leagueSlug]);
+  const posts = await src.rows({ table: 'feed_posts', where, order: [['published_at', 'desc']], limit: opts.limit ?? 30 });
+  return hydrate(posts, ctx.leagues);
+}
+
+// ---------------------------------------------------------------------------
+// Лига
+// ---------------------------------------------------------------------------
+
+export interface TableRow {
+  entry: SeasonEntry;
+  manager: Manager;
+}
+
+export interface MatchRow {
+  match: H2HMatch;
+  a: Manager | undefined;
+  b: Manager | undefined;
+}
+
+export interface LeaguePage {
+  league: League;
+  table: TableRow[];
+  matchesGw: number | null;
+  matches: MatchRow[];
+  posts: FeedItem[];
+}
+
+export async function getLeaguePage(slug: string): Promise<LeaguePage | null> {
+  const ctx = await getSiteContext();
+  const league = ctx.leagues.find((l) => l.slug === slug);
+  if (!ctx.season || !league) return null;
+  const src = await getSource();
+  const gw = ctx.currentGw?.gw ?? null;
+  const [entries, matches, posts] = await Promise.all([
+    src.rows({ table: 'season_entries', where: [['eq', 'season_id', ctx.season.id], ['eq', 'league_slug', slug]], order: [['league_position', 'asc']] }),
+    gw === null ? Promise.resolve([] as H2HMatch[]) :
+      src.rows({ table: 'h2h_matches', where: [['eq', 'season_id', ctx.season.id], ['eq', 'league_slug', slug], ['eq', 'gw', gw]] }),
+    getFeed({ leagueSlug: slug, limit: 20 }),
+  ]);
+  const managers = await managersByIds(entries.map((e) => e.entry_id));
+  return {
+    league,
+    table: entries.flatMap((entry) => {
+      const manager = managers.get(entry.entry_id);
+      return manager ? [{ entry, manager }] : [];
+    }),
+    matchesGw: gw,
+    matches: matches.map((match) => ({ match, a: managers.get(match.entry_1), b: managers.get(match.entry_2) })),
+    posts,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Менеджеры
+// ---------------------------------------------------------------------------
+
+export interface ManagerListRow {
+  manager: Manager;
+  entry: SeasonEntry;
+  league: League | undefined;
+}
+
+export async function getManagers(): Promise<ManagerListRow[]> {
+  const ctx = await getSiteContext();
+  if (!ctx.season) return [];
+  const src = await getSource();
+  const entries = await src.rows({ table: 'season_entries', where: [['eq', 'season_id', ctx.season.id]], order: [['syndicate_rank', 'asc']] });
+  const managers = await src.rows({ table: 'managers', where: [['in', 'entry_id', entries.map((e) => e.entry_id)]] });
+  const byId = new Map(managers.map((m) => [m.entry_id, m]));
+  return entries.flatMap((entry) => {
+    const manager = byId.get(entry.entry_id);
+    return manager ? [{ manager, entry, league: ctx.leagues.find((l) => l.slug === entry.league_slug) }] : [];
+  });
+}
+
+export interface ManagerPage {
+  manager: Manager;
+  entry: SeasonEntry | null;
+  league: League | null;
+  managersInSyndicate: number;
+  recent: GwScore[]; // последние 8 туров, по возрастанию
+  chips: ChipUsed[];
+  conferences: Conference[];
+  achievements: Achievement[];
+  squid: { cycle: SquidCycle; alive: boolean } | null;
+  cup: CupEntry | null;
+  nextOpponent: Manager | null;
+}
+
+export async function getManagerPage(entryId: number): Promise<ManagerPage | null> {
+  const ctx = await getSiteContext();
+  const src = await getSource();
+  const [manager] = await src.rows({ table: 'managers', where: [['eq', 'entry_id', entryId]], limit: 1 });
+  if (!manager || !ctx.season) return null;
+  const sid = ctx.season.id;
+  const [entries, scores, chips, confs, achievements, cycles, cups, total] = await Promise.all([
+    src.rows({ table: 'season_entries', where: [['eq', 'season_id', sid], ['eq', 'entry_id', entryId]], limit: 1 }),
+    src.rows({ table: 'gw_scores', where: [['eq', 'season_id', sid], ['eq', 'entry_id', entryId]], order: [['gw', 'desc']], limit: 8 }),
+    src.rows({ table: 'chips_used', where: [['eq', 'season_id', sid], ['eq', 'entry_id', entryId]], order: [['gw', 'asc']] }),
+    src.rows({ table: 'press_conferences', where: [['eq', 'entry_id', entryId]], order: [['created_at', 'desc']], limit: 10 }),
+    src.rows({ table: 'achievements', where: [['eq', 'entry_id', entryId]], order: [['created_at', 'desc']] }),
+    src.rows({ table: 'squid_cycles', where: [['eq', 'season_id', sid]], order: [['cycle', 'desc']], limit: 1 }),
+    src.rows({ table: 'cup_entries', where: [['eq', 'season_id', sid], ['eq', 'entry_id', entryId]], limit: 1 }),
+    Promise.resolve(ctx.leagues.reduce((s, l) => s + l.managers_count, 0)),
+  ]);
+  const entry = entries[0] ?? null;
+  const cycle = cycles[0];
+  let squid: ManagerPage['squid'] = null;
+  if (cycle && cycle.end_gw === null) {
+    const [player] = await src.rows({ table: 'squid_players', where: [['eq', 'season_id', sid], ['eq', 'cycle', cycle.cycle], ['eq', 'entry_id', entryId]], limit: 1 });
+    if (player) squid = { cycle, alive: player.eliminated_gw === null };
+  }
+  const conferences = await conferencesByIds(confs.map((c) => c.id));
+  const opponents = await managersByIds([entry?.next_opponent_entry_id]);
+  return {
+    manager,
+    entry,
+    league: ctx.leagues.find((l) => l.slug === entry?.league_slug) ?? null,
+    managersInSyndicate: total,
+    recent: [...scores].reverse(),
+    chips,
+    conferences: confs.map((c) => conferences.get(c.id)!).filter(Boolean),
+    achievements,
+    squid,
+    cup: cups[0] ?? null,
+    nextOpponent: entry?.next_opponent_entry_id ? opponents.get(entry.next_opponent_entry_id) ?? null : null,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Турниры: «Игра в кальмара» и еврокубки
+// ---------------------------------------------------------------------------
+
+export interface TournamentsPage {
+  cycles: (SquidCycle & { winner: Manager | undefined })[];
+  alive: Manager[];
+  cups: (CupEntry & { manager: Manager | undefined })[];
+}
+
+export async function getTournaments(): Promise<TournamentsPage> {
+  const ctx = await getSiteContext();
+  if (!ctx.season) return { cycles: [], alive: [], cups: [] };
+  const src = await getSource();
+  const sid = ctx.season.id;
+  const [cycles, cups] = await Promise.all([
+    src.rows({ table: 'squid_cycles', where: [['eq', 'season_id', sid]], order: [['cycle', 'desc']] }),
+    src.rows({ table: 'cup_entries', where: [['eq', 'season_id', sid]], order: [['position', 'asc']], limit: 48 }),
+  ]);
+  const current = cycles.find((c) => c.end_gw === null);
+  const alivePlayers = current
+    ? (await src.rows({ table: 'squid_players', where: [['eq', 'season_id', sid], ['eq', 'cycle', current.cycle]] })).filter((p) => p.eliminated_gw === null)
+    : [];
+  const managers = await managersByIds([
+    ...cycles.map((c) => c.winner_entry_id), ...alivePlayers.map((p) => p.entry_id), ...cups.map((c) => c.entry_id),
+  ]);
+  return {
+    cycles: cycles.map((c) => ({ ...c, winner: c.winner_entry_id ? managers.get(c.winner_entry_id) : undefined })),
+    alive: alivePlayers.map((p) => managers.get(p.entry_id)).filter((m): m is Manager => !!m),
+    cups: cups.map((c) => ({ ...c, manager: managers.get(c.entry_id) })),
+  };
+}

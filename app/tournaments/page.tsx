@@ -1,0 +1,93 @@
+import Link from 'next/link';
+import type { Metadata } from 'next';
+import { getSiteContext, getTournaments } from '@/lib/data';
+import { BackHeader, DemoBanner, EmptyState } from '@/components/Chrome';
+import { Avatar } from '@/components/Avatar';
+import { SquidIcon } from '@/components/Icons';
+import { fmtDec, fmtInt, fmtTenge } from '@/lib/format';
+
+export const revalidate = 300;
+export const metadata: Metadata = { title: 'Турниры' };
+
+export default async function TournamentsPage() {
+  const [ctx, data] = await Promise.all([getSiteContext(), getTournaments()]);
+  const current = data.cycles.find((c) => c.end_gw === null);
+  const finished = data.cycles.filter((c) => c.end_gw !== null);
+  const total = ctx.leagues.reduce((s, l) => s + l.managers_count, 0);
+  const qual = data.cups.filter((c) => c.competition === 'qualification');
+  const finals = data.cups.filter((c) => c.competition !== 'qualification');
+
+  return (
+    <>
+      <BackHeader title="Турниры" />
+      <DemoBanner ctx={ctx} />
+      <main className="cards">
+        <section className="card card-pad">
+          <div className="card-head card-head-flat">
+            <span className="av av-icon" style={{ background: 'var(--orange)' }}><SquidIcon size={20} /></span>
+            <div className="card-head-text">
+              <h2 className="card-title">Игра в кальмара</h2>
+              <div className="meta">{current ? `цикл №${current.cycle} · с GW${current.start_gw}` : 'нет активного цикла'}</div>
+            </div>
+          </div>
+          {current && (
+            <div className="squid">
+              <div className="squid-top">
+                <div><div className="squid-num">{current.alive_count}</div><div className="meta">в живых из {total}</div></div>
+                <div className="squid-bank"><div className="squid-bank-num">{fmtTenge(current.bank)}</div><div className="meta">банк цикла</div></div>
+              </div>
+              {current.last_gw && <div className="panel-note">Порог GW{current.last_gw}: средний среди живых {fmtDec(current.last_avg)}.</div>}
+              <div className="alive">
+                {data.alive.map((m) => (
+                  <Link key={m.entry_id} href={`/managers/${m.entry_id}`} className="alive-item">
+                    <Avatar manager={m} size={44} ring />
+                    <span>{m.manager_name.split(' ')[0]}</span>
+                  </Link>
+                ))}
+              </div>
+            </div>
+          )}
+          {finished.length > 0 && (
+            <div className="ach ach-top">
+              {finished.map((c) => (
+                <div key={c.cycle} className="ach-row">
+                  <span>Цикл №{c.cycle} · GW{c.start_gw}–{c.end_gw}</span>
+                  <span className="meta">{c.winner ? <Link href={`/managers/${c.winner.entry_id}`}>{c.winner.manager_name}</Link> : 'без победителя'} · {fmtTenge(c.bank)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section className="card card-pad">
+          <h2 className="h">Еврокубки</h2>
+          {data.cups.length === 0 && <EmptyState>Квалификация ещё не началась.</EmptyState>}
+          {finals.length > 0 && <CupTable title="Финальная часть" rows={finals} pointsKey="final_points" />}
+          {qual.length > 0 && <CupTable title="Квалификация" rows={qual} pointsKey="qual_points" />}
+        </section>
+      </main>
+    </>
+  );
+}
+
+function CupTable({ title, rows, pointsKey }: {
+  title: string;
+  rows: Awaited<ReturnType<typeof getTournaments>>['cups'];
+  pointsKey: 'qual_points' | 'final_points';
+}) {
+  return (
+    <div className="cup">
+      <div className="meta cup-title">{title}</div>
+      {rows.map((c) => (
+        <Link key={c.entry_id} href={`/managers/${c.entry_id}`} className="cup-row">
+          <span className="trow-pos">{c.position ?? '—'}</span>
+          <span className="cup-name">{c.manager?.team_name ?? c.entry_id}</span>
+          <span className={`cup-dir ${c.direction === 'champions' || c.competition === 'champions' ? 'cup-ucl' : c.direction === 'conference' || c.competition === 'conference' ? 'cup-uecl' : ''}`}>
+            {c.competition === 'qualification' ? (c.direction === 'champions' ? 'ЛЧ' : c.direction === 'conference' ? 'ЛК' : '') : (c.status ?? '')}
+          </span>
+          <span className="r">{fmtInt(c[pointsKey])}</span>
+        </Link>
+      ))}
+    </div>
+  );
+}

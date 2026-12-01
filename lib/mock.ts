@@ -1,0 +1,369 @@
+// Демо-данные на время, пока SQL не применён в Supabase или cron ещё не запускался.
+// Строки повторяют таблицы Supabase один в один, поэтому экраны работают с ними
+// через тот же код, что и с настоящей базой (см. lib/source.ts).
+//
+// Всё вымышлено, кроме правил синдиката: 9 лиг по 20 менеджеров, H2H 3/1/0,
+// призы 100/40/10 тыс. ₸. Очки генерируются детерминированно (фиксированный seed),
+// а таблицы, форма, матчи и лента считаются из этих очков, поэтому цифры согласованы.
+
+import type {
+  Achievement, ChipUsed, CupEntry, FeedPost, Gameweek, GwScore, H2HMatch, League, Manager,
+  Db, PressConference, PressQuestion, Season, SeasonEntry, SquidCycle, SquidPlayer,
+} from './types';
+import { initialsOf } from './format';
+
+const SEASON = '2026-27';
+const CURRENT_GW = 13;
+const PER_LEAGUE = 20;
+const HOUR = 3_600_000;
+
+const LEAGUES: [string, string, string][] = [
+  ['Premier League', 'premier-league', 'PL'],
+  ['A-1', 'a-1', 'A1'],
+  ['A-2', 'a-2', 'A2'],
+  ['B-1', 'b-1', 'B1'],
+  ['B-2', 'b-2', 'B2'],
+  ['B-3', 'b-3', 'B3'],
+  ['C-1', 'c-1', 'C1'],
+  ['C-2', 'c-2', 'C2'],
+  ['D', 'd', 'D'],
+];
+
+// Лига A-1 и несколько героев ленты — как в одобренном макете.
+const A1: [string, string][] = [
+  ['Арман Касымов', 'Steppe Wolves FC'], ['Ерлан Мусин', 'Altyn Orda'],
+  ['Айгерим Жунусова', 'Silk Road XI'], ['Тимур Оспанов', 'Big Chance Club'],
+  ['Марат Рахимов', 'Hit Squad'], ['Олжас Бекетов', 'Medeu Rovers'],
+  ['Руслан Ким', 'No Wildcard Club'], ['Асель Нургалиева', 'Triple C'],
+  ['Канат Сейтов', 'Bench Boost Boys'], ['Ильяс Ибраев', 'Almaty Ultras'],
+  ['Данияр Ержанов', 'Haaland Hostel'], ['Алия Сагинтаева', 'Green Arrows'],
+  ['Бауыржан Омаров', 'FPL Nomads'], ['Сергей Ли', 'Late Goal FC'],
+  ['Жандос Абенов', 'Second Season'], ['Алексей Ворон', 'xG Believers'],
+  ['Мадина Аубакирова', 'Kokpar United'], ['Ержан Тулегенов', 'Differential'],
+  ['Нурсултан Жаксы', 'Last Minute Sub'], ['Арсен Калиев', 'Red Arrow 2'],
+];
+const FIXED: Record<string, [string, string][]> = {
+  'premier-league': [['Данир Ахметов', 'Ак Жол Галактикос']],
+  'a-2': [['Дамир Сапаров', 'Тенге Тигры'], ['Нурлан Бекенов', 'Нурлы Жол']],
+};
+
+const FIRST = ['Азамат', 'Ринат', 'Ерболат', 'Самат', 'Нурлан', 'Дмитрий', 'Аскар', 'Әлихан', 'Талгат', 'Жанар',
+  'Динара', 'Мирас', 'Бекзат', 'Игорь', 'Санжар', 'Айдос', 'Гульнара', 'Ербол', 'Максим', 'Ислам',
+  'Арнур', 'Кайрат', 'Тимур', 'Лаура', 'Еркебулан', 'Павел', 'Шынгыс', 'Диас', 'Камила', 'Багдат'];
+const LAST = ['Абдрахманов', 'Есенов', 'Каримов', 'Жумабеков', 'Смагулов', 'Иванов', 'Токтаров', 'Байжанов',
+  'Мухамедов', 'Ким', 'Садыков', 'Утепов', 'Кенжебаев', 'Попов', 'Нурпеисов', 'Шарипов', 'Алиев',
+  'Тажибаев', 'Цой', 'Бекмуханов', 'Сериков', 'Исаев', 'Аманжолов', 'Ли', 'Кожахметов'];
+const TEAM_A = ['Steppe', 'Almaty', 'Astana', 'Tengri', 'Baiterek', 'Kazakh', 'Nomad', 'Caspian', 'Aral', 'Altai',
+  'Medeu', 'Sary-Arka', 'Burabay', 'Shymkent', 'Irtysh', 'Turan', 'Zhetysu', 'Khan Tengri'];
+const TEAM_B = ['Eagles', 'United', 'Rovers', 'Wanderers', 'XI', 'Athletic', 'Strikers', 'Lions', 'Falcons',
+  'Dynamo', 'Galaxy', 'Rangers', 'Legion', 'Comets', 'Raiders', 'Snow Leopards'];
+const CAPTAINS = ['Haaland', 'Salah', 'Palmer', 'Saka', 'Isak', 'Watkins', 'Son', 'Bruno', 'Ødegaard'];
+const LEAGUE_DESC: Record<string, string> = {
+  'premier-league': 'Высшая лига синдиката. Здесь играют чемпионы прошлых сезонов.',
+  'a-1': 'H2H-лига второго эшелона.',
+};
+
+function rng(seed: number) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+
+/** Круговой календарь: пары для тура gw (1..38), как запасной календарь в cron. */
+function roundRobin(ids: number[], gw: number): [number, number][] {
+  const n = ids.length;
+  const round = (gw - 1) % (n - 1);
+  const rot = ids.slice(1);
+  for (let i = 0; i < round; i++) rot.unshift(rot.pop()!);
+  const arr = [ids[0], ...rot];
+  const pairs: [number, number][] = [];
+  for (let i = 0; i < n / 2; i++) pairs.push([arr[i], arr[n - 1 - i]]);
+  return pairs;
+}
+
+function build(now: number): Db {
+  const r = rng(20261201);
+  const gauss = () => (r() + r() + r() - 1.5) * 2; // ≈ N(0, 1)
+  const pick = <T,>(xs: T[]) => xs[Math.floor(r() * xs.length)];
+
+  const seasons: Season[] = [{ id: SEASON, label: 'Сезон 2026/27', is_current: true }];
+  const managers: Manager[] = [];
+  const entries: SeasonEntry[] = [];
+  const scores: GwScore[] = [];
+  const matches: H2HMatch[] = [];
+  const leagueRows: League[] = [];
+  const pts = new Map<number, number[]>(); // entry -> очки по турам [gw1..gw13]
+  const leagueOf = new Map<number, string>();
+  const usedNames = new Set<string>();
+
+  // --- Менеджеры и очки ----------------------------------------------------
+  LEAGUES.forEach(([, slug], li) => {
+    const fixed = slug === 'a-1' ? A1 : FIXED[slug] ?? [];
+    for (let j = 0; j < PER_LEAGUE; j++) {
+      const entry_id = 100_000 + li * 1000 + j * 7 + 13;
+      let name: string, team: string;
+      if (j < fixed.length) [name, team] = fixed[j];
+      else {
+        do name = `${pick(FIRST)} ${pick(LAST)}`.replace('Каримов', 'Каримов');
+        while (usedNames.has(name));
+        team = `${pick(TEAM_A)} ${pick(TEAM_B)}`;
+      }
+      usedNames.add(name);
+      managers.push({ entry_id, manager_name: name, team_name: team, initials: initialsOf(name), bio: null });
+      leagueOf.set(entry_id, slug);
+      const mean = 64 - li * 1.6 + (slug === 'a-1' ? (PER_LEAGUE - j) * 0.6 : 0);
+      const series: number[] = [];
+      for (let gw = 1; gw <= CURRENT_GW; gw++) {
+        series.push(Math.max(14, Math.min(98, Math.round(mean + gauss() * 13))));
+      }
+      pts.set(entry_id, series);
+    }
+  });
+
+  const byName = (n: string) => managers.find((m) => m.manager_name === n)!.entry_id;
+  const arman = byName('Арман Касымов');
+  const danir = byName('Данир Ахметов');
+  // Профиль из макета: форма за последние 8 туров и лучший тур синдиката.
+  pts.get(arman)!.splice(5, 8, 48, 71, 55, 63, 77, 52, 69, 112);
+  managers.find((m) => m.entry_id === arman)!.bio =
+    'Третий сезон в синдикате. Играю от капитанов, не верю в дифференциалы.';
+
+  // --- Матчи, таблицы, форма -----------------------------------------------
+  const transferCost = (e: number, gw: number) => ((e + gw * 31) % 11 === 0 ? 4 : 0);
+  const chips: ChipUsed[] = [
+    { season_id: SEASON, entry_id: arman, chip: 'wildcard', gw: 6 },
+    { season_id: SEASON, entry_id: arman, chip: '3xc', gw: 13 },
+    { season_id: SEASON, entry_id: danir, chip: 'bboost', gw: 13 },
+  ];
+  for (const m of managers) {
+    if (m.entry_id === arman || m.entry_id === danir) continue;
+    if (r() < 0.55) chips.push({ season_id: SEASON, entry_id: m.entry_id, chip: 'wildcard', gw: 3 + Math.floor(r() * 9) });
+    if (r() < 0.2) chips.push({ season_id: SEASON, entry_id: m.entry_id, chip: pick(['3xc', 'bboost', 'freehit']), gw: 1 + Math.floor(r() * 13) });
+  }
+  const chipAt = (e: number, gw: number) => chips.find((c) => c.entry_id === e && c.gw === gw)?.chip ?? null;
+
+  for (const [name, slug, short] of LEAGUES) {
+    const ids = managers.filter((m) => leagueOf.get(m.entry_id) === slug).map((m) => m.entry_id);
+    const stat = new Map(ids.map((id) => [id, { h2h: 0, w: 0, d: 0, l: 0, total: 0, res: [] as string[] }]));
+    const results = new Map<string, 'W' | 'D' | 'L'>();
+    for (let gw = 1; gw <= 38; gw++) {
+      for (const [a, b] of roundRobin(ids, gw)) {
+        const played = gw <= CURRENT_GW;
+        const pa = played ? pts.get(a)![gw - 1] : null;
+        const pb = played ? pts.get(b)![gw - 1] : null;
+        matches.push({ season_id: SEASON, league_slug: slug, gw, entry_1: a, entry_2: b, points_1: pa, points_2: pb, is_synthetic: true });
+        if (pa === null || pb === null) continue;
+        for (const [me, my, their] of [[a, pa, pb], [b, pb, pa]] as const) {
+          const s = stat.get(me)!;
+          const res = my > their ? 'W' : my === their ? 'D' : 'L';
+          s.res.push(res);
+          results.set(`${me}:${gw}`, res);
+          if (res === 'W') { s.w++; s.h2h += 3; } else if (res === 'D') { s.d++; s.h2h += 1; } else s.l++;
+        }
+      }
+    }
+    for (const id of ids) {
+      let total = 0;
+      pts.get(id)!.forEach((p, i) => {
+        const gw = i + 1;
+        const cost = transferCost(id, gw);
+        total += p;
+        scores.push({
+          season_id: SEASON, entry_id: id, gw, points: p, gross_points: p + cost, transfers_cost: cost,
+          bench_points: Math.floor(r() * 14), total_points: total, chip: chipAt(id, gw),
+          captain_name: r() < 0.55 ? 'Haaland' : pick(CAPTAINS), h2h_result: results.get(`${id}:${gw}`) ?? null,
+        });
+      });
+      stat.get(id)!.total = total;
+    }
+    const table = [...ids].sort((x, y) => {
+      const a = stat.get(x)!, b = stat.get(y)!;
+      return b.h2h - a.h2h || b.total - a.total;
+    });
+    const next = new Map<number, number>();
+    for (const [a, b] of roundRobin(ids, CURRENT_GW + 1)) { next.set(a, b); next.set(b, a); }
+    table.forEach((id, i) => {
+      const s = stat.get(id)!;
+      const series = pts.get(id)!;
+      const best = Math.max(...series);
+      entries.push({
+        season_id: SEASON, entry_id: id, league_slug: slug, league_position: i + 1,
+        h2h_points: s.h2h, wins: s.w, draws: s.d, losses: s.l, total_points: s.total,
+        syndicate_rank: null, overall_rank: 50_000 + Math.floor(r() * 4_000_000),
+        team_value: Math.round((100 + r() * 4.5) * 10) / 10, form: s.res.slice(-5).join(''),
+        next_opponent_entry_id: next.get(id) ?? null, best_gw: series.indexOf(best) + 1, best_gw_points: best,
+        avg_points: Math.round((s.total / series.length) * 100) / 100,
+      });
+    });
+    const all = ids.flatMap((id) => pts.get(id)!);
+    const li = LEAGUES.findIndex((l) => l[1] === slug);
+    leagueRows.push({
+      season_id: SEASON, slug, name, short_name: short, tier_order: li + 1, fpl_league_id: null,
+      description: LEAGUE_DESC[slug] ?? null, prize_1: 100_000, prize_2: 40_000, prize_3: 10_000,
+      managers_count: ids.length, avg_gw_points: Math.round((all.reduce((x, y) => x + y, 0) / all.length) * 100) / 100,
+      strength_rank: null,
+    });
+  }
+  [...entries].sort((a, b) => b.total_points - a.total_points).forEach((e, i) => { e.syndicate_rank = i + 1; });
+  [...leagueRows].sort((a, b) => Number(b.avg_gw_points) - Number(a.avg_gw_points)).forEach((l, i) => { l.strength_rank = i + 1; });
+
+  // --- Туры ------------------------------------------------------------------
+  const nextDeadline = now + 3 * 24 * HOUR;
+  const gameweeks: Gameweek[] = [];
+  for (let gw = 1; gw <= 38; gw++) {
+    const gwPts = gw <= CURRENT_GW ? managers.map((m) => pts.get(m.entry_id)![gw - 1]) : [];
+    const max = gwPts.length ? Math.max(...gwPts) : null;
+    gameweeks.push({
+      season_id: SEASON, gw, deadline_at: new Date(nextDeadline - (CURRENT_GW + 1 - gw) * 7 * 24 * HOUR).toISOString(),
+      is_current: gw === CURRENT_GW, is_next: gw === CURRENT_GW + 1, finished: gw <= CURRENT_GW, data_checked: gw <= CURRENT_GW,
+      syndicate_avg: gwPts.length ? Math.round((gwPts.reduce((a, b) => a + b, 0) / gwPts.length) * 100) / 100 : null,
+      syndicate_max: max, syndicate_min: gwPts.length ? Math.min(...gwPts) : null,
+      top_entry_id: max === null ? null : managers[gwPts.indexOf(max)].entry_id,
+      most_captained: gwPts.length ? 'Haaland' : null,
+    });
+  }
+
+  // --- «Игра в кальмара»: цикл №3 с GW10 -----------------------------------
+  const squidCycles: SquidCycle[] = [
+    { season_id: SEASON, cycle: 1, start_gw: 1, end_gw: 5, bank: 9_000, alive_count: 1, last_gw: 5, last_avg: 71.5, winner_entry_id: byName('Ерлан Мусин') },
+    { season_id: SEASON, cycle: 2, start_gw: 6, end_gw: 9, bank: 8_000, alive_count: 1, last_gw: 9, last_avg: 74.0, winner_entry_id: arman },
+    { season_id: SEASON, cycle: 3, start_gw: 10, end_gw: null, bank: 7_500, alive_count: 6, last_gw: CURRENT_GW, last_avg: 61.2, winner_entry_id: null },
+  ];
+  const aliveIds = [arman, byName('Ерлан Мусин'), byName('Айгерим Жунусова'), byName('Дамир Сапаров'), byName('Тимур Оспанов'), byName('Марат Рахимов')];
+  const squidPlayers: SquidPlayer[] = managers.map((m, i) => ({
+    season_id: SEASON, cycle: 3, entry_id: m.entry_id,
+    eliminated_gw: aliveIds.includes(m.entry_id) ? null : i % 20 < 9 ? CURRENT_GW : 10 + (i % 3),
+  }));
+
+  // --- Еврокубки: квалификация по сумме очков --------------------------------
+  const cups: CupEntry[] = [...entries].sort((a, b) => b.total_points - a.total_points).slice(0, 48).map((e, i) => ({
+    season_id: SEASON, entry_id: e.entry_id, competition: 'qualification',
+    direction: i < 16 ? 'champions' : i < 32 ? 'conference' : null, qual_points: e.total_points,
+    final_points: 0, status: 'Участвует', position: i + 1,
+  }));
+
+  // --- Достижения --------------------------------------------------------------
+  const achievements: Achievement[] = [
+    { id: 1, season_id: '2025-26', entry_id: arman, kind: 'league_champion', title: 'Чемпион лиги B-1', detail: 'сезон 2025/26', gw: null, created_at: new Date(now - 200 * 24 * HOUR).toISOString() },
+    { id: 2, season_id: SEASON, entry_id: arman, kind: 'squid_winner', title: 'Победитель «Кальмара», цикл №2', detail: 'банк 8 000 ₸', gw: 9, created_at: new Date(now - 30 * 24 * HOUR).toISOString() },
+    { id: 3, season_id: SEASON, entry_id: arman, kind: 'best_gw', title: 'Лучший тур сезона', detail: '112 очков', gw: 13, created_at: new Date(now - 2 * HOUR).toISOString() },
+  ];
+
+  // --- Пресс-конференции -------------------------------------------------------
+  const conf = (id: string, gw: number, entry_id: number, reason: string, status: PressConference['status'], hoursAgo: number, deadlineIn: number): PressConference => ({
+    id, season_id: SEASON, gw, entry_id, reason, status,
+    answer_deadline: new Date(now + deadlineIn * HOUR).toISOString(),
+    answered_at: status === 'answered' ? new Date(now - (hoursAgo - 1) * HOUR).toISOString() : null,
+    created_at: new Date(now - hoursAgo * HOUR).toISOString(),
+  });
+  const conferences: PressConference[] = [
+    conf('mock-conf-13-best', 13, arman, 'best_gw', 'answered', 2, 46),
+    conf('mock-conf-13-streak', 13, danir, 'losing_streak', 'open', 2, 31),
+    conf('mock-conf-9-best', 9, arman, 'best_gw', 'answered', 24 * 29, -24 * 27),
+  ];
+  const q = (conference_id: string, position: number, question: string, answer: string | null): PressQuestion => ({
+    id: `${conference_id}-q${position}`, conference_id, position, question, answer, answered_at: answer ? new Date(now - HOUR).toISOString() : null,
+  });
+  const questions: PressQuestion[] = [
+    q('mock-conf-13-best', 1, '112 очков — лучший результат синдиката в GW13. Что сработало?',
+      'Тройной капитан на Холанда и наконец-то перестал менять вратаря каждую неделю. Лучший тур в карьере — нет, в прошлом сезоне было 124, но этот самый приятный.'),
+    q('mock-conf-13-best', 2, 'Кого из соперников по лиге вы опасаетесь больше всего?',
+      'Ерлана. Он молчит, не пишет в чат и стабильно набирает 65+. Таких я боюсь.'),
+    q('mock-conf-13-streak', 1, '3 поражения подряд в H2H. Что пошло не так?', null),
+    q('mock-conf-13-streak', 2, 'Что поменяете в составе к следующему туру?', null),
+    q('mock-conf-9-best', 1, 'Минус 8 за трансферы и всё равно победа. Оправдан риск?',
+      'Оправдан, если капитан забивает. Если нет — вы бы меня об этом не спрашивали.'),
+  ];
+
+  // --- Лента: те же виды постов и payload, что пишет cron (cron/fpl_sync/feed.py) ----
+  const m = (id: number) => managers.find((x) => x.entry_id === id)!;
+  const leagueName = (slug: string) => LEAGUES.find((l) => l[1] === slug)![0];
+  const posts: FeedPost[] = [];
+  const post = (p: Omit<FeedPost, 'season_id' | 'likes_count' | 'comments_count' | 'published_at' | 'conference_id' | 'league_slug' | 'entry_id' | 'body'> & Partial<FeedPost> & { hoursAgo: number }) => {
+    const { hoursAgo, ...rest } = p;
+    posts.push({
+      season_id: SEASON, league_slug: null, entry_id: null, conference_id: null, body: null,
+      likes_count: Math.floor(20 + r() * 120), comments_count: Math.floor(r() * 45),
+      published_at: new Date(now - hoursAgo * HOUR).toISOString(), ...rest,
+    });
+  };
+
+  for (const gw of [CURRENT_GW, CURRENT_GW - 1]) {
+    const age = gw === CURRENT_GW ? 0 : 24 * 7;
+    const gwPts = managers.map((x) => [x.entry_id, pts.get(x.entry_id)![gw - 1]] as const);
+    const [top, topPts] = gwPts.reduce((a, b) => (b[1] > a[1] ? b : a));
+    const avg = Math.round((gwPts.reduce((s, x) => s + x[1], 0) / gwPts.length) * 10) / 10;
+    const over100 = gwPts.filter((x) => x[1] >= 100).length;
+
+    // Разгром тура
+    const gwMatches = matches.filter((x) => x.gw === gw);
+    const rout = gwMatches.reduce((a, b) => (Math.abs(b.points_1! - b.points_2!) > Math.abs(a.points_1! - a.points_2!) ? b : a));
+    const [win, lose, wp, lp] = rout.points_1! >= rout.points_2!
+      ? [rout.entry_1, rout.entry_2, rout.points_1!, rout.points_2!]
+      : [rout.entry_2, rout.entry_1, rout.points_2!, rout.points_1!];
+    post({
+      id: `mock-rout-${gw}`, gw, kind: 'h2h_rout', title: 'Разгром тура', league_slug: rout.league_slug, entry_id: win,
+      body: `${m(win).team_name} — ${m(lose).team_name} ${wp}:${lp}. Разница +${wp - lp}.`,
+      payload: { winner: win, loser: lose, winner_team: m(win).team_name, loser_team: m(lose).team_name, winner_points: wp, loser_points: lp, diff: wp - lp },
+      hoursAgo: age + 3,
+    });
+
+    if (gw === CURRENT_GW) {
+      post({
+        id: 'mock-squid-13', gw, kind: 'squid_update', title: 'Игра в кальмара',
+        body: `В GW${gw} выбыли 9: набрали меньше среднего среди живых (61.2).`,
+        payload: { cycle: 3, alive: aliveIds.length, total: managers.length, bank: 7_500, dead: 9, avg: 61.2, alive_ids: aliveIds },
+        hoursAgo: 3,
+      });
+      post({
+        id: 'mock-post-press-13-streak', gw, kind: 'press_conference', title: `Пресс-конференция после GW${gw}`,
+        body: `Вопросы для ${m(danir).manager_name} (${m(danir).team_name}).`, entry_id: danir, conference_id: 'mock-conf-13-streak',
+        payload: { reason: 'losing_streak', manager: m(danir).manager_name, team: m(danir).team_name }, hoursAgo: 1.5,
+      });
+      post({
+        id: 'mock-post-press-13-best', gw, kind: 'press_conference', title: `Пресс-конференция после GW${gw}`,
+        body: `Вопросы для ${m(arman).manager_name} (${m(arman).team_name}).`, entry_id: arman, conference_id: 'mock-conf-13-best',
+        payload: { reason: 'best_gw', manager: m(arman).manager_name, team: m(arman).team_name }, hoursAgo: 1,
+      });
+    } else {
+      const leader = entries.find((e) => e.league_slug === 'a-1' && e.league_position === 1)!;
+      post({
+        id: `mock-leader-${gw}`, gw, kind: 'league_leader', title: 'Новый лидер лиги A-1', league_slug: 'a-1', entry_id: leader.entry_id,
+        body: `${m(leader.entry_id).team_name} обходит ${m(byName('Ерлан Мусин')).team_name} и возглавляет A-1.`,
+        payload: { leader: leader.entry_id, previous_leader: byName('Ерлан Мусин'), h2h_points: leader.h2h_points }, hoursAgo: age + 2.5,
+      });
+    }
+
+    post({
+      id: `mock-summary-${gw}`, gw, kind: 'gw_summary', title: `Итоги GW${gw}`, entry_id: top,
+      body: `Средний балл синдиката — ${avg}. ` + (over100 ? `За 100 вышли: ${over100}.` : 'До сотни не добрался никто.'),
+      payload: {
+        top_points: topPts, top_manager: m(top).manager_name, top_team: m(top).team_name, top_league: leagueName(leagueOf.get(top)!),
+        avg, min: Math.min(...gwPts.map((x) => x[1])), most_captained: 'Haaland', over_100: over100,
+      },
+      hoursAgo: age + 2,
+    });
+  }
+  posts.sort((a, b) => b.published_at.localeCompare(a.published_at));
+
+  return {
+    seasons, leagues: leagueRows, managers, season_entries: entries, gameweeks, gw_scores: scores,
+    h2h_matches: matches, chips_used: chips, squid_cycles: squidCycles, squid_players: squidPlayers,
+    cup_entries: cups, achievements, press_conferences: conferences, press_questions: questions, feed_posts: posts,
+  };
+}
+
+let cached: { at: number; db: Db } | null = null;
+
+/** Демо-база. Пересобирается раз в час, чтобы «2 ч назад» и дедлайны оставались правдоподобными. */
+export function mockDb(): Db {
+  const now = Date.now();
+  if (!cached || now - cached.at > HOUR) cached = { at: now, db: build(now) };
+  return cached.db;
+}

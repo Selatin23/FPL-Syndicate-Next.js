@@ -23,6 +23,9 @@ Sheets (состав)                                                     │ se
 | `cron/tests/` | Тесты расчётов и полный прогон на фейковом API |
 | `.github/workflows/sync.yml` | Запуск синка раз в час + вручную |
 | `docs/data-model.md` | Какие таблицы питают какие экраны макета |
+| `app/`, `components/`, `lib/` | Сайт на Next.js (App Router): лента, лиги, профили, турниры |
+| `lib/source.ts` | Выбор источника: Supabase (anon, только SELECT) или демо-данные |
+| `lib/mock.ts` | Демо-данные в формате таблиц Supabase |
 
 ## Запуск
 
@@ -37,6 +40,20 @@ Sheets (состав)                                                     │ se
    set -a; . ../.env; set +a
    DRY_RUN=1 python -m fpl_sync     # прогон без записи
    ```
+
+## Сайт (Next.js)
+
+```bash
+npm install
+npm run dev        # http://localhost:3000
+npm run build      # production-сборка
+```
+
+- Без переменных окружения сайт работает на **демо-данных** и показывает плашку «Демо-данные».
+- Чтобы подключить Supabase, заполни в `.env` (локально) или в настройках хостинга `NEXT_PUBLIC_SUPABASE_URL` и `NEXT_PUBLIC_SUPABASE_ANON_KEY`. Сайт переключится на базу сам, как только схема применена и cron записал текущий сезон. Если схема ещё не применена или сезон пуст — снова демо-данные.
+- Все запросы к Supabase идут с сервера Next.js, ответы кэшируются на 5 минут (cron обновляет данные раз в час).
+- Сайт ничего не пишет: лайки и комментарии только отображаются.
+- Деплой: Vercel (Root Directory — корень репозитория), переменные — в Project Settings → Environment Variables.
 
 ## Безопасность
 

@@ -8,3 +8,7 @@ updates:
     directory: /cron
     schedule:
       interval: weekly
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
