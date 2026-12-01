@@ -117,3 +117,25 @@ def test_feed_is_deterministic_and_has_press_conference():
     conf = a.conferences[0]
     assert conf["id"] == stable_id(conf["dedupe_key"])
     assert [q["position"] for q in a.questions if q["conference_id"] == conf["id"]] == [1, 2]
+
+
+def test_roster_semicolon_and_bom():
+    text = "﻿FPL_Team_ID;Manager_Name;League_Tier;League_ID\r\n11978;Renat;A-1;312897\r\n"
+    roster = parse_roster(text)
+    assert roster.entry_ids == [11978] and roster.fpl_league_id == {"A-1": 312897}
+
+
+def test_repo_roster_file_is_valid():
+    from collections import Counter
+
+    from fpl_sync.config import DEFAULT_ROSTER_FILE
+    from fpl_sync.roster import load_roster_file
+
+    roster = load_roster_file(DEFAULT_ROSTER_FILE)
+    assert len(roster.entry_ids) == 180
+    counts = Counter(roster.league_of.values())
+    assert len(counts) == 9 and set(counts.values()) == {20}
+    assert len(roster.fpl_league_id) == 9
+    # Имена в UTF-8, без «кракозябр» от неверной кодировки
+    text = DEFAULT_ROSTER_FILE.read_text(encoding="utf-8")
+    assert "�" not in text and "Сермухан" in text
