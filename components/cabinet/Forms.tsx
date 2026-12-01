@@ -154,7 +154,7 @@ export function PostForm({ categories }: { categories: readonly string[] }) {
           {busy ? 'Публикую…' : 'Опубликовать'}
         </button>
       </div>
-      <span className="meta">До 1000 символов, картинка до 1 МБ.</span>
+      <span className="meta">До 1000 символов, картинка до 1 МБ. Не больше 3 постов в день, за каждый +1 очко.</span>
       <Status state={state} />
     </form>
   );

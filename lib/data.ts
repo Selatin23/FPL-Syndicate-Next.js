@@ -3,8 +3,10 @@ import { cache } from 'react';
 import { getSource, type DemoReason } from './source';
 import type {
   Achievement, ChipUsed, CupEntry, FeedKind, FeedPost, Gameweek, GwScore, H2HMatch, League, Manager,
-  PressConference, PressQuestion, Season, SeasonEntry, SquidCycle,
+  PointsTotals, PressConference, PressQuestion, Season, SeasonEntry, SquidCycle,
 } from './types';
+import type { Query, Source } from './source';
+import type { TableName, Tables } from './types';
 
 // Все данные экранов. Источник (Supabase или демо) выбирается в lib/source.ts.
 
@@ -34,6 +36,19 @@ export const getSiteContext = cache(async (): Promise<SiteContext> => {
     leagues,
   };
 });
+
+/**
+ * Запрос к таблице, которой может ещё не быть (миграция не применена):
+ * вместо падения страницы — пустой список.
+ */
+async function optionalRows<T extends TableName>(src: Source, q: Query<T>): Promise<Tables[T][]> {
+  try {
+    return await src.rows(q);
+  } catch (err) {
+    console.warn(`[data] ${q.table} недоступна (миграция не применена?):`, err instanceof Error ? err.message : err);
+    return [];
+  }
+}
 
 async function managersByIds(ids: Iterable<number | null | undefined>): Promise<Map<number, Manager>> {
   const unique = [...new Set([...ids].filter((x): x is number => typeof x === 'number'))];
@@ -221,6 +236,8 @@ export interface ManagerPage {
   squid: { cycle: SquidCycle; alive: boolean } | null;
   cup: CupEntry | null;
   nextOpponent: Manager | null;
+  /** Виртуальные очки и прогнозы; null — очков ещё нет. */
+  points: PointsTotals | null;
 }
 
 export async function getManagerPage(entryId: number): Promise<ManagerPage | null> {
@@ -229,7 +246,7 @@ export async function getManagerPage(entryId: number): Promise<ManagerPage | nul
   const [manager] = await src.rows({ table: 'managers', where: [['eq', 'entry_id', entryId]], limit: 1 });
   if (!manager || !ctx.season) return null;
   const sid = ctx.season.id;
-  const [entries, scores, chips, confs, achievements, cycles, cups, total] = await Promise.all([
+  const [entries, scores, chips, confs, achievements, cycles, cups, total, points] = await Promise.all([
     src.rows({ table: 'season_entries', where: [['eq', 'season_id', sid], ['eq', 'entry_id', entryId]], limit: 1 }),
     src.rows({ table: 'gw_scores', where: [['eq', 'season_id', sid], ['eq', 'entry_id', entryId]], order: [['gw', 'desc']], limit: 8 }),
     src.rows({ table: 'chips_used', where: [['eq', 'season_id', sid], ['eq', 'entry_id', entryId]], order: [['gw', 'asc']] }),
@@ -238,6 +255,7 @@ export async function getManagerPage(entryId: number): Promise<ManagerPage | nul
     src.rows({ table: 'squid_cycles', where: [['eq', 'season_id', sid]], order: [['cycle', 'desc']], limit: 1 }),
     src.rows({ table: 'cup_entries', where: [['eq', 'season_id', sid], ['eq', 'entry_id', entryId]], limit: 1 }),
     Promise.resolve(ctx.leagues.reduce((s, l) => s + l.managers_count, 0)),
+    optionalRows(src, { table: 'points_totals', where: [['eq', 'entry_id', entryId]], limit: 1 }),
   ]);
   const entry = entries[0] ?? null;
   const cycle = cycles[0];
@@ -260,6 +278,7 @@ export async function getManagerPage(entryId: number): Promise<ManagerPage | nul
     squid,
     cup: cups[0] ?? null,
     nextOpponent: entry?.next_opponent_entry_id ? opponents.get(entry.next_opponent_entry_id) ?? null : null,
+    points: points[0] ?? null,
   };
 }
 
@@ -371,4 +390,44 @@ export async function getStatusBoard(): Promise<StatusBoard> {
     gwTop: scores.flatMap((s) => row(s.entry_id, s.points)),
     valueTop: value.flatMap((x) => row(x.e.entry_id, x.v)),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Прогнозы и виртуальные очки
+// ---------------------------------------------------------------------------
+
+export interface PredictorRow {
+  manager: Manager;
+  totals: PointsTotals;
+}
+
+/** Лучшие прогнозисты: по очкам за прогнозы, затем по числу угаданных. */
+export async function getPredictors(limit = 10): Promise<PredictorRow[]> {
+  const src = await getSource();
+  const rows = await optionalRows(src, {
+    table: 'points_totals',
+    where: [['gte', 'predictions', 1]],
+    order: [['prediction_points', 'desc'], ['hits', 'desc'], ['predictions', 'asc']],
+    limit,
+  });
+  const managers = await managersByIds(rows.map((r) => r.entry_id));
+  return rows.flatMap((totals) => {
+    const manager = managers.get(totals.entry_id);
+    return manager ? [{ manager, totals }] : [];
+  });
+}
+
+/** Дерби последнего анонсированного тура — на них делают прогнозы. */
+export async function getLatestDerbies(): Promise<FeedItem[]> {
+  const ctx = await getSiteContext();
+  if (!ctx.season) return [];
+  const src = await getSource();
+  const posts = await src.rows({
+    table: 'feed_posts',
+    where: [['eq', 'season_id', ctx.season.id], ['eq', 'kind', 'derby']],
+    order: [['published_at', 'desc']],
+    limit: 10,
+  });
+  const gw = Math.max(-1, ...posts.map((p) => p.gw ?? -1));
+  return hydrate(posts.filter((p) => p.gw === gw), ctx.leagues);
 }

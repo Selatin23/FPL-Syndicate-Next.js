@@ -9,6 +9,8 @@ export async function GET(req: NextRequest) {
     .split(',').filter((id) => /^[0-9a-zA-Z-]{1,64}$/.test(id)).slice(0, 50);
   const store = await getStore();
   if (!store) return NextResponse.json({ available: false, polls: {} }, { headers: { 'Cache-Control': 'private, no-store' } });
-  const polls = await store.polls(ids, await currentVoter());
-  return NextResponse.json({ available: true, polls }, { headers: { 'Cache-Control': 'private, no-store' } });
+  const voter = await currentVoter();
+  const polls = await store.polls(ids, voter);
+  // manager: голос идёт в зачёт прогнозов (виртуальные очки), гостям — подсказка войти
+  return NextResponse.json({ available: true, manager: !!voter?.startsWith('m:'), polls }, { headers: { 'Cache-Control': 'private, no-store' } });
 }

@@ -1,18 +1,21 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useState, useTransition } from 'react';
 import { castVote } from '@/app/polls/actions';
 import { fmtInt, plural } from '@/lib/format';
+import { POINTS } from '@/lib/points';
 
 type State = { counts: Record<string, number>; mine: string | null };
 
 // Все опросы на экране спрашивают итоги одним запросом (как сердечки лайков).
-let pending: { ids: Set<string>; promise: Promise<{ available: boolean; polls: Record<string, State> }> } | null = null;
+let pending: { ids: Set<string>; promise: Promise<PollsResponse> } | null = null;
+type PollsResponse = { available: boolean; manager?: boolean; polls: Record<string, State> };
 
 function pollState(id: string) {
   if (!pending) {
     const ids = new Set<string>();
-    const promise = new Promise<{ available: boolean; polls: Record<string, State> }>((resolve) => {
+    const promise = new Promise<PollsResponse>((resolve) => {
       setTimeout(async () => {
         pending = null;
         try {
@@ -37,6 +40,7 @@ export interface PollOption {
 export function PollVote({ postId, options, closesAt }: { postId: string; options: PollOption[]; closesAt: string | null }) {
   const [state, setState] = useState<State | null>(null);
   const [available, setAvailable] = useState(true);
+  const [manager, setManager] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [busy, start] = useTransition();
   const [now, setNow] = useState<number | null>(null);
@@ -47,6 +51,7 @@ export function PollVote({ postId, options, closesAt }: { postId: string; option
     pollState(postId).then((r) => {
       if (!alive) return;
       setAvailable(r.available);
+      setManager(!!r.manager);
       setState(r.polls?.[postId] ?? { counts: {}, mine: null });
     });
     return () => { alive = false; };
@@ -95,6 +100,13 @@ export function PollVote({ postId, options, closesAt }: { postId: string; option
           ? `${fmtInt(total)} ${plural(total, 'голос', 'голоса', 'голосов')}${state.mine && !closed ? ' · голос можно поменять до дедлайна' : ''}`
           : 'Загружаем итоги…')}
       </div>
+      {state && !closed && (
+        <div className="poll-points">
+          {manager
+            ? `Прогноз в зачёт: +${POINTS.predictionWin} очка за победителя, +${POINTS.predictionDraw} за ничью`
+            : <>Менеджеры получают очки за верный прогноз · <Link href="/cabinet">Войти</Link></>}
+        </div>
+      )}
     </div>
   );
 }
