@@ -1,3 +1,4 @@
+import { pageMeta } from '@/lib/seo';
 import Link from 'next/link';
 import type { Metadata } from 'next';
 import { getSiteContext } from '@/lib/data';
@@ -5,7 +6,7 @@ import { BackHeader, DemoBanner, EmptyState } from '@/components/Chrome';
 import { fmtDec, fmtTenge } from '@/lib/format';
 
 export const revalidate = 300;
-export const metadata: Metadata = { title: 'Лиги' };
+export const metadata: Metadata = pageMeta('Лиги', 'Девять H2H-лиг синдиката FPL: от Premier League до D. Таблицы, лидеры и матчи тура.', '/leagues');
 
 export default async function LeaguesPage() {
   const ctx = await getSiteContext();

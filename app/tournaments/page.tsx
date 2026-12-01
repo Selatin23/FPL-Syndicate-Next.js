@@ -1,3 +1,4 @@
+import { pageMeta } from '@/lib/seo';
 import Link from 'next/link';
 import type { Metadata } from 'next';
 import { getSiteContext, getStatusBoard, getTournaments } from '@/lib/data';
@@ -8,7 +9,7 @@ import { SquidIcon } from '@/components/Icons';
 import { fmtDec, fmtInt, fmtTenge } from '@/lib/format';
 
 export const revalidate = 300;
-export const metadata: Metadata = { title: 'Турниры' };
+export const metadata: Metadata = pageMeta('Турниры', 'Турниры синдиката FPL: «Игра в кальмара», еврокубки и статус синдиката.', '/tournaments');
 
 export default async function TournamentsPage() {
   const [ctx, data, status] = await Promise.all([getSiteContext(), getTournaments(), getStatusBoard()]);

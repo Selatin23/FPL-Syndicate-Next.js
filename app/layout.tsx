@@ -1,16 +1,17 @@
 import type { Metadata, Viewport } from 'next';
 import { Inter, Unbounded } from 'next/font/google';
 import { BottomNav } from '@/components/BottomNav';
+import { SITE_DESCRIPTION, SITE_NAME, pageMeta } from '@/lib/seo';
 import './globals.css';
 
-const inter = Inter({ subsets: ['latin', 'cyrillic'], variable: '--font-inter', display: 'swap' });
+const inter = Inter({ subsets: ['latin', 'cyrillic'], style: ['normal', 'italic'], variable: '--font-inter', display: 'swap' });
 const unbounded = Unbounded({ subsets: ['latin', 'cyrillic'], weight: ['500', '700'], variable: '--font-unbounded', display: 'swap' });
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? 'https://fpl-syndicate.vercel.app'),
-  title: { default: 'FPL Syndicate', template: '%s · FPL Syndicate' },
-  description: 'Лента, лиги и менеджеры FPL-синдиката: 180 менеджеров, 9 H2H-лиг.',
-  openGraph: { siteName: 'FPL Syndicate', images: [{ url: '/brand/icon-512.png', width: 512, height: 512 }] },
+  ...pageMeta(null, SITE_DESCRIPTION, '/'),
+  title: { default: SITE_NAME, template: `%s · ${SITE_NAME}` },
+  applicationName: SITE_NAME,
 };
 
 export const viewport: Viewport = {
