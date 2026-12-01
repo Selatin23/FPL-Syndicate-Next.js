@@ -1,4 +1,5 @@
-"""Состав синдиката из опубликованного CSV админ-таблицы.
+"""Состав синдиката: файл data/roster.csv в репозитории
+(или, если его нет, опубликованный CSV админ-таблицы).
 
 Читаем ТОЛЬКО нужные колонки: FPL_Team_ID, League_Tier, League_ID.
 Phone_Number (PIN кабинета) и Payment_Status сознательно не трогаем —
@@ -11,6 +12,7 @@ import csv
 import io
 import logging
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import requests
 
@@ -44,7 +46,10 @@ def _to_int(value: str | None) -> int | None:
 
 
 def parse_roster(text: str) -> Roster:
-    reader = csv.DictReader(io.StringIO(text))
+    text = text.lstrip("\ufeff")  # BOM от Excel
+    header = text.split("\n", 1)[0]
+    delimiter = ";" if header.count(";") > header.count(",") else ","  # Excel в RU-локали пишет «;»
+    reader = csv.DictReader(io.StringIO(text), delimiter=delimiter)
     fields = set(reader.fieldnames or [])
     missing = {"FPL_Team_ID", "League_Tier"} - fields
     if missing:
@@ -90,3 +95,19 @@ def load_roster(url: str) -> Roster:
     if not roster.entry_ids:
         raise ValueError("Админ-таблица пуста: ни одной команды")
     return roster
+
+
+def load_roster_file(path: Path) -> Roster:
+    roster = parse_roster(path.read_text(encoding="utf-8"))
+    if not roster.entry_ids:
+        raise ValueError(f"Файл состава {path.name} пуст: ни одной команды")
+    return roster
+
+
+def load_roster_source(roster_file: Path, roster_csv_url: str | None) -> Roster:
+    """Файл из репозитория — основной источник; ссылка — только запасной вариант."""
+    if roster_file.is_file():
+        return load_roster_file(roster_file)
+    if roster_csv_url:
+        return load_roster(roster_csv_url)
+    raise RosterError(f"Нет файла состава {roster_file} и не задан ROSTER_CSV_URL")

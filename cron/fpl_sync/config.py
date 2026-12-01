@@ -4,6 +4,10 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
+from pathlib import Path
+
+# Состав синдиката лежит в репозитории: data/roster.csv
+DEFAULT_ROSTER_FILE = Path(__file__).resolve().parents[2] / "data" / "roster.csv"
 
 
 class ConfigError(RuntimeError):
@@ -14,7 +18,8 @@ class ConfigError(RuntimeError):
 class Config:
     supabase_url: str
     supabase_service_key: str
-    roster_csv_url: str
+    roster_file: Path
+    roster_csv_url: str | None = None
     fpl_max_workers: int = 8
     dry_run: bool = False
 
@@ -37,7 +42,9 @@ def load_config() -> Config:
     return Config(
         supabase_url=url,
         supabase_service_key=key,
-        roster_csv_url=_required("ROSTER_CSV_URL"),
+        roster_file=Path(os.environ.get("ROSTER_FILE", "").strip() or DEFAULT_ROSTER_FILE),
+        # Необязательно: используется, только если файла состава нет
+        roster_csv_url=os.environ.get("ROSTER_CSV_URL", "").strip() or None,
         fpl_max_workers=int(os.environ.get("FPL_MAX_WORKERS", "8")),
         dry_run=dry_run,
     )

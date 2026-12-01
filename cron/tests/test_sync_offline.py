@@ -23,7 +23,7 @@ def _fake_world(monkeypatch):
                "is_current": gw == GWS_DONE, "is_next": gw == GWS_DONE + 1} for gw in range(1, 39)]
     boot = {"events": events, "elements": [{"id": 1, "web_name": "Haaland"}, {"id": 2, "web_name": "Salah"}]}
 
-    monkeypatch.setattr(sync, "load_roster", lambda url: roster)
+    monkeypatch.setattr(sync, "load_roster_source", lambda path, url: roster)
     monkeypatch.setattr(fpl, "bootstrap", lambda: boot)
     monkeypatch.setattr(fpl, "entry", lambda e: {"player_first_name": "Имя", "player_last_name": str(e),
                                                  "name": f"Team {e}", "summary_overall_rank": e * 10})
@@ -46,7 +46,6 @@ def _fake_world(monkeypatch):
 def test_full_sync_dry_run(monkeypatch):
     ids = _fake_world(monkeypatch)
     monkeypatch.setenv("DRY_RUN", "1")
-    monkeypatch.setenv("ROSTER_CSV_URL", "https://example.invalid/roster.csv")
 
     from fpl_sync.config import load_config
     from fpl_sync.supabase_rest import Supabase

@@ -19,7 +19,7 @@ from .compute import (
 from .config import load_config
 from .constants import LEAGUE_BY_NAME, LEAGUES, PRIZE_LEAGUE, TOTAL_GWS
 from .feed import ManagerInfo, build_gw_feed
-from .roster import load_roster
+from .roster import load_roster_source
 from .supabase_rest import Supabase
 
 log = logging.getLogger("fpl_sync")
@@ -63,8 +63,8 @@ def run() -> int:
 
 
 def _sync(cfg, db: Supabase, errors: list[str]) -> dict:
-    roster = load_roster(cfg.roster_csv_url)
-    log.info("Админ-таблица: %d команд", len(roster.entry_ids))
+    roster = load_roster_source(cfg.roster_file, cfg.roster_csv_url)
+    log.info("Состав синдиката: %d команд", len(roster.entry_ids))
 
     boot = fpl.bootstrap()
     season_id, season_label = season_id_from(boot)

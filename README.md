@@ -5,8 +5,8 @@
 ```
 FPL API ─┐
          ├─► cron/ (GitHub Actions, раз в час) ──service_role──► Supabase ◄──anon, только SELECT── Next.js (сайт)
-Google   ┘                                                          ▲
-Sheets (состав)                                                     │ service_role, на сервере
+data/    ┘                                                          ▲
+roster.csv (состав)                                                     │ service_role, на сервере
                                                    Streamlit-кабинет (закрытый): ответы на пресс-конференции
 ```
 
@@ -18,6 +18,7 @@ Sheets (состав)                                                     │ se
 
 | Путь | Что это |
 |---|---|
+| `data/roster.csv` | Состав синдиката: ID команды, имя, лига, ID H2H-лиги в FPL. Меняется через PR |
 | `supabase/migrations/` | Схема БД и RLS. Идемпотентна: можно запускать повторно |
 | `cron/fpl_sync/` | Синхронизация FPL → Supabase: H2H, «Кальмар», еврокубки, лента |
 | `cron/tests/` | Тесты расчётов и полный прогон на фейковом API |
@@ -31,7 +32,7 @@ Sheets (состав)                                                     │ se
 
 1. **Схема.** Supabase → SQL Editor → вставить `supabase/migrations/20261201000000_public_site.sql` → Run. Последний запрос должен вернуть пустую таблицу (у anon нет прав, кроме SELECT).
 2. **Секреты GitHub.** Settings → Secrets and variables → Actions → New repository secret:
-   `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `ROSTER_CSV_URL`.
+   `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`.
 3. **Первый запуск.** Actions → *Sync FPL → Supabase* → Run workflow (сначала с галочкой «Только посчитать»).
 4. Локально: `cp .env.example .env`, заполнить, затем
    ```bash
@@ -62,7 +63,8 @@ npm run build      # production-сборка
 - В коде нет ни одного ключа и ни одной приватной ссылки. Всё — через переменные окружения (`.env.example` — шаблон без значений, `.env` в `.gitignore`).
 - **service_role** обходит RLS. Он живёт только в секретах GitHub Actions и в `secrets.toml` кабинета. Никогда — в Next.js, в `NEXT_PUBLIC_*` и в браузере.
 - **anon-ключ** считается публичным. Защита — RLS: на всех таблицах сайта только `SELECT`, права на запись у `anon`/`authenticated` отозваны явно (Supabase по умолчанию их выдаёт).
-- **Ссылка на админ-таблицу** — секрет: в CSV виден столбец, из которого кабинет берёт PIN, и статусы оплаты. Cron читает только `FPL_Team_ID`, `League_Tier`, `League_ID`; в тексте ошибок ссылка не печатается.
+- **Состав** (`data/roster.csv`) публичен: ID команд и имена и так видны в H2H-лигах FPL. Телефонов, PIN и статусов оплаты в файле нет и быть не должно. Важно: PIN кабинета построен на FPL ID, поэтому его нужно заменить (см. чек-лист).
+- `ROSTER_CSV_URL` необязателен: ссылка на админ-таблицу используется, только если файла состава нет. Cron читает только `FPL_Team_ID`, `League_Tier`, `League_ID`; в тексте ошибок ссылка не печатается.
 - `sync_runs` (журнал cron) закрыт от anon полностью.
 - Логи GitHub Actions в публичном репозитории видны всем. Секреты GitHub маскирует автоматически, но не выводи их в лог вручную.
 

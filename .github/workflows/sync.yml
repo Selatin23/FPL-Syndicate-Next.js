@@ -43,7 +43,12 @@ jobs:
       - name: Run sync
         run: |
           # Пока секреты не заведены — тихо пропускаем, чтобы не сыпались ошибки раз в час
-          if [ -z "$SUPABASE_SERVICE_ROLE_KEY" ] || [ -z "$ROSTER_CSV_URL" ]; then
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_ROLE_KEY" ]; then
+            # Ручной запуск без секретов — красный, чтобы не казалось, что всё записалось
+            if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+              echo "::error::Не заданы секреты SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY (см. README)"
+              exit 1
+            fi
             echo "::notice::Секреты не настроены (см. README), синк пропущен"
             exit 0
           fi
@@ -51,5 +56,4 @@ jobs:
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-          ROSTER_CSV_URL: ${{ secrets.ROSTER_CSV_URL }}
           DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
