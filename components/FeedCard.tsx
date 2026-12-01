@@ -201,7 +201,8 @@ export function FeedCard({ item, now }: { item: FeedItem; now: number }) {
 function SyndicateHead({ title, sub, tag }: { title: string; sub: string; tag?: string }) {
   return (
     <div className="card-head">
-      <span className="av av-brand">S</span>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/brand/logo-128.webp" alt="" width={40} height={40} className="av av-brand" />
       <div className="card-head-text">
         <div className="card-title">{title}</div>
         <div className="meta">{sub}</div>

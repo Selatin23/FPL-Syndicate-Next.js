@@ -65,15 +65,18 @@ def build_gw_feed(
             "payload": payload, "dedupe_key": key,
         })
 
-    def conference(entry_id: int, reason: str, qs: list[str]) -> None:
+    def conference(entry_id: int, reason: str, qs: list[tuple[str, list[str]]]) -> None:
+        """qs — пары (вопрос, два готовых варианта ответа). Третий вариант —
+        свой ответ, его менеджер пишет сам в кабинете."""
         key = f"press:{season_id}:{gw}:{reason}:{entry_id}"
         cid = stable_id(key)
         conferences.append({
             "id": cid, "season_id": season_id, "gw": gw, "entry_id": entry_id,
             "reason": reason, "answer_deadline": answer_deadline, "dedupe_key": key,
         })
-        for i, q in enumerate(qs, start=1):
-            questions.append({"conference_id": cid, "position": i, "question": q})
+        for i, (q, options) in enumerate(qs, start=1):
+            questions.append({"conference_id": cid, "position": i, "question": q,
+                              "options": options})
         m = managers[entry_id]
         post("press_conference", f"post:{key}", f"Пресс-конференция после GW{gw}",
              f"Вопросы для {m.name} ({m.team}).",
@@ -99,8 +102,12 @@ def build_gw_feed(
 
         # Пресс-конференция для героя тура
         conference(top, "best_gw", [
-            f"{scored[top]} очков — лучший результат синдиката в GW{gw}. Что сработало?",
-            "Кого из соперников по лиге вы опасаетесь больше всего?",
+            (f"{scored[top]} очков — лучший результат синдиката в GW{gw}. Что сработало?",
+             ["Капитан отыграл на все деньги, остальное приложилось.",
+              "Честно, повезло. Но удача любит подготовленных."]),
+            ("Кого из соперников по лиге вы опасаетесь больше всего?",
+             ["Никого. Пусть лучше они опасаются меня.",
+              "Лидера таблицы: он слишком стабилен, чтобы расслабляться."]),
         ])
 
     # --- Разгром тура (крупнейшая разница в H2H) --------------------------
@@ -148,9 +155,13 @@ def build_gw_feed(
     if streaks:
         n, _, entry_id, slug = max(streaks)
         conference(entry_id, "losing_streak", [
-            f"{n} поражения подряд в H2H. Что пошло не так?" if n < 5
-            else f"{n} поражений подряд в H2H. Что пошло не так?",
-            "Что поменяете в составе к следующему туру?",
+            (f"{n} поражения подряд в H2H. Что пошло не так?" if n < 5
+             else f"{n} поражений подряд в H2H. Что пошло не так?",
+             ["Капитаны подвели, а соперники будто знали мой состав.",
+              "Это часть плана. Результат придёт, наберитесь терпения."]),
+            ("Что поменяете в составе к следующему туру?",
+             ["Трансферы уже готовы, следующий тур будет другим.",
+              "Ничего. Состав сильный, серия прервётся сама."]),
         ])
 
     # --- «Игра в кальмара» --------------------------------------------------

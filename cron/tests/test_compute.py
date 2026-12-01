@@ -117,6 +117,7 @@ def test_feed_is_deterministic_and_has_press_conference():
     conf = a.conferences[0]
     assert conf["id"] == stable_id(conf["dedupe_key"])
     assert [q["position"] for q in a.questions if q["conference_id"] == conf["id"]] == [1, 2]
+    assert all(len(q["options"]) == 2 and all(q["options"]) for q in a.questions)
 
 
 def test_roster_semicolon_and_bom():

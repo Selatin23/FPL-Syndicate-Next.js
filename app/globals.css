@@ -57,10 +57,7 @@ h1, h2, h3, p { margin: 0; }
 .topbar { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px 10px; }
 .brand { display: flex; align-items: center; gap: 10px; color: var(--text); }
 .brand:hover { color: var(--text); }
-.brand-mark {
-  width: 32px; height: 32px; border-radius: 10px; background: var(--accent); color: var(--bg);
-  display: flex; align-items: center; justify-content: center; font: 700 15px var(--font-display);
-}
+.brand-mark { width: 36px; height: 36px; border-radius: 50%; display: block; flex: none; }
 .brand-name { font: 700 18px var(--font-display); letter-spacing: 0.5px; }
 .backbar { display: flex; align-items: center; gap: 8px; padding: 8px 8px 0; position: sticky; top: 0; z-index: 5; background: var(--bg); }
 .backbar-title { font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -105,7 +102,7 @@ h1, h2, h3, p { margin: 0; }
   border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; flex: none;
   width: 40px; height: 40px; font-weight: 700; font-size: 14px; color: var(--bg);
 }
-.av-brand { background: var(--accent); font-family: var(--font-display); }
+.av-brand { display: block; object-fit: cover; }
 .av-icon { color: var(--bg); }
 .av-link { display: inline-flex; flex: none; border-radius: 50%; }
 .ring { border-radius: 50%; padding: 3px; background: var(--accent); display: inline-flex; flex: none; }
@@ -359,6 +356,16 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 }
 .seg-item input:checked + span { background: var(--text); color: var(--bg); }
 .seg-item input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.choices { display: flex; flex-direction: column; gap: 8px; border: 0; padding: 0; margin: 0; }
+.choice { display: block; cursor: pointer; }
+.choice input { position: absolute; opacity: 0; pointer-events: none; }
+.choice span {
+  display: block; padding: 10px 14px; border-radius: 14px; font-size: 14px; line-height: 1.35;
+  background: var(--card-2); border: 1px solid var(--line); color: var(--text);
+}
+.choice-own span { color: var(--text-2); }
+.choice input:checked + span { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
+.choice input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
 .me { display: flex; align-items: center; gap: 14px; }
 .me-text { min-width: 0; }
 .me-stats { margin-top: 14px; }
