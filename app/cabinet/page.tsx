@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Suspense } from 'react';
-import { getManagerPage, getManagers, getSiteContext, getStatusBoard } from '@/lib/data';
+import { getManagerPage, getManagers, getSiteContext } from '@/lib/data';
 import { getCabinetUser, POST_CATEGORIES, type CabinetUser } from '@/lib/cabinet';
 import { cabinetMode, type MyConference } from '@/lib/cabinet/store';
 import { chipInventory, managerSummary, playerLookup, squadAlerts, squadDiff } from '@/lib/cabinet/fpl';
@@ -9,7 +9,6 @@ import { fmtInt, timeLeft } from '@/lib/format';
 import { Avatar } from '@/components/Avatar';
 import { BackHeader } from '@/components/Chrome';
 import { AnswerForm, BioForm, LoginForm, PostForm } from '@/components/cabinet/Forms';
-import { StatusBoard } from '@/components/cabinet/StatusBoard';
 import { logout } from './actions';
 
 export const metadata: Metadata = { title: 'Кабинет', robots: { index: false } };
@@ -57,9 +56,7 @@ async function Login({ demo }: { demo: boolean }) {
 async function Dashboard({ user, demo }: { user: CabinetUser; demo: boolean }) {
   const { store, manager } = user;
   const entryId = manager.entry_id;
-  const [ctx, page, conferences, status] = await Promise.all([
-    getSiteContext(), getManagerPage(entryId), store.conferences(entryId), getStatusBoard(),
-  ]);
+  const [ctx, page, conferences] = await Promise.all([getSiteContext(), getManagerPage(entryId), store.conferences(entryId)]);
   const currentGw = ctx.currentGw?.gw ?? null;
   const nextGw = ctx.nextGw?.gw ?? (currentGw !== null ? currentGw + 1 : null);
   const insight = nextGw ? await store.aiInsight(entryId, nextGw) : null;
@@ -92,8 +89,6 @@ async function Dashboard({ user, demo }: { user: CabinetUser; demo: boolean }) {
             <form action={logout} className="btn-form"><button className="btn btn-secondary">Выйти</button></form>
           </div>
         </section>
-
-        <StatusBoard board={status} />
 
         <section className="card card-pad" aria-labelledby="press-h">
           <h2 className="h" id="press-h">Пресс-конференция</h2>
