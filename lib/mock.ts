@@ -395,7 +395,7 @@ function build(now: number): Db {
     },
     hoursAgo: 0.2,
   });
-  oneLeague(3).forEach((h, i) => post({
+  oneLeague(5).forEach((h, i) => post({
     id: `mock-derby-${nextGw}-${h.slug}`, gw: nextGw, kind: 'derby', title: `Дерби тура · ${h.label}`, league_slug: h.slug,
     body: `${h.a.team} (№${h.a.position}) — ${h.b.team} (№${h.b.position}), лига ${leagueName(h.slug)}. Кто выиграет?`,
     payload: { label: h.label, league: leagueName(h.slug), a: h.a, b: h.b, poll: { options: ['a', 'draw', 'b'], closes_at: nextDeadlineIso } },

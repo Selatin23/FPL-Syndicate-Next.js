@@ -34,3 +34,4 @@ export const SquidIcon = (p: P) => <Svg strokeWidth={2} {...p}><circle cx="12" c
 export const SearchIcon = (p: P) => <Svg {...p}><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></Svg>;
 export const CrownIcon = (p: P) => <Svg {...p}><path d="M4 18h16M5 15l-1-8 5 4 3-6 3 6 5-4-1 8z" /></Svg>;
 export const KeyIcon = (p: P) => <Svg {...p}><circle cx="8" cy="15" r="4" /><path d="M11 12l9-9M16 7l3 3M14 9l2 2" /></Svg>;
+export const TargetIcon = (p: P) => <Svg {...p}><circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="4" /><path d="M12 12l7-7M16 5h3v3" /></Svg>;

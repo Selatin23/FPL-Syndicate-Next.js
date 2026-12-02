@@ -481,7 +481,9 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 .comment-error { font-size: 13px; color: var(--orange); }
 .predict-list { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
 .predict-row { display: flex; flex-direction: column; gap: 6px; }
-.predict-head { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.predict-head { font-size: 12px; display: flex; gap: 8px; justify-content: space-between; }
+.predict-head > span:first-child { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.predict-votes { flex: none; font-variant-numeric: tabular-nums; }
 .predict-opts { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 6px; }
 .predict-opt {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 44px; padding: 6px 8px;
@@ -495,3 +497,34 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 .predict-pct { font-size: 11px; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .predict-note { font-size: 12px; color: var(--orange); }
 .predict-closed { margin-top: 10px; }
+
+/* --- Вкладка «Прогноз» ------------------------------------------------------ */
+.forecast-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.forecast-head .h { margin: 0; }
+.forecast-rules { margin: 6px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 2px; }
+.champ-login { margin: 10px 0 0; }
+.champ-list { list-style: none; margin: 8px -16px 0; padding: 0; }
+.champ { border-top: 1px solid var(--line); }
+.champ-sum { display: flex; align-items: center; gap: 12px; padding: 10px 16px; cursor: pointer; list-style: none; }
+.champ-sum::-webkit-details-marker { display: none; }
+.champ-sum::after { content: '›'; color: var(--muted); font-size: 20px; transition: transform .2s ease; }
+.champ[open] > .champ-sum::after { transform: rotate(90deg); }
+.champ-body { display: flex; flex-direction: column; gap: 6px; padding: 0 16px 14px; }
+.champ-opt {
+  position: relative; overflow: hidden; display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 6px 12px;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--card-2); color: var(--text); text-align: left; font: inherit; cursor: pointer;
+}
+.champ-opt:disabled { cursor: default; }
+.champ-opt:not(:disabled):hover { border-color: var(--accent); }
+.champ-opt-mine { border-color: var(--accent); }
+.champ-opt > *:not(.champ-fill) { position: relative; }
+.champ-opt .trow-pos { width: 18px; text-align: center; flex: none; }
+.champ-opt .av { flex: none; }
+.champ-fill { position: absolute; inset: 0 auto 0 0; background: var(--line); transition: width .3s ease; }
+.champ-opt-mine .champ-fill { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.champ-names { flex: 1; min-width: 0; }
+.champ-pct { flex: none; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--text-2); }
+.forecast-link { display: flex; align-items: center; gap: 12px; color: var(--text); }
+.forecast-link .list-main { flex: 1; }
+.forecast-link .h { margin: 0 0 2px; }
+.forecast-link .list-main > * { white-space: normal; }
