@@ -6,6 +6,7 @@ import type {
   PointsTotals, PressConference, PressQuestion, Season, SeasonEntry, SquidCycle,
 } from './types';
 import type { Query, Source } from './source';
+import type { PrematchInput } from './prematch';
 import type { TableName, Tables } from './types';
 
 // Все данные экранов. Источник (Supabase или демо) выбирается в lib/source.ts.
@@ -430,4 +431,59 @@ export async function getLatestDerbies(): Promise<FeedItem[]> {
   });
   const gw = Math.max(-1, ...posts.map((p) => p.gw ?? -1));
   return hydrate(posts.filter((p) => p.gw === gw), ctx.leagues);
+}
+
+// ---------------------------------------------------------------------------
+// Предматчевая пресс-конференция (кабинет)
+// ---------------------------------------------------------------------------
+
+export interface Prematch {
+  seasonId: string;
+  gw: Gameweek;
+  opponent: Manager;
+  input: PrematchInput;
+}
+
+/**
+ * Матч менеджера в ближайшем туре и всё, что нужно для вопросов про соперника.
+ * null — тура или соперника нет, либо дедлайн уже прошёл.
+ */
+export async function getPrematch(entryId: number, now = Date.now()): Promise<Prematch | null> {
+  const ctx = await getSiteContext();
+  const gw = ctx.nextGw;
+  if (!ctx.season || !gw?.deadline_at || Date.parse(gw.deadline_at) <= now) return null;
+  const src = await getSource();
+  const sid = ctx.season.id;
+  const [mine] = await src.rows({ table: 'season_entries', where: [['eq', 'season_id', sid], ['eq', 'entry_id', entryId]], limit: 1 });
+  const oppId = mine?.next_opponent_entry_id;
+  if (!mine || !oppId || oppId === entryId) return null;
+  const ids = [entryId, oppId];
+  const [entries, people, scores, matches] = await Promise.all([
+    src.rows({ table: 'season_entries', where: [['eq', 'season_id', sid], ['eq', 'entry_id', oppId]], limit: 1 }),
+    src.rows({ table: 'managers', where: [['in', 'entry_id', ids]] }),
+    src.rows({ table: 'gw_scores', where: [['eq', 'season_id', sid], ['in', 'entry_id', ids], ['gte', 'gw', Math.max(1, gw.gw - 5)]] }),
+    src.rows({ table: 'h2h_matches', where: [['eq', 'season_id', sid], ['in', 'entry_1', ids], ['in', 'entry_2', ids]], order: [['gw', 'asc']] }),
+  ]);
+  const me = people.find((m) => m.entry_id === entryId);
+  const opponent = people.find((m) => m.entry_id === oppId);
+  if (!me || !opponent) return null;
+  const avg = (id: number) => {
+    const pts = scores.filter((s) => s.entry_id === id && s.gw < gw.gw).map((s) => s.points);
+    return pts.length ? pts.reduce((a, b) => a + b, 0) / pts.length : null;
+  };
+  const side = (m: Manager, e: SeasonEntry | undefined) => ({
+    name: m.manager_name, team: m.team_name, position: e?.league_position ?? null,
+    h2hPoints: e?.h2h_points ?? 0, form: e?.form ?? null, recentAvg: avg(m.entry_id),
+  });
+  const meetings = matches
+    .filter((x) => x.entry_1 !== x.entry_2 && x.gw < gw.gw && x.points_1 !== null && x.points_2 !== null)
+    .map((x) => x.entry_1 === entryId
+      ? { gw: x.gw, mine: x.points_1!, theirs: x.points_2! }
+      : { gw: x.gw, mine: x.points_2!, theirs: x.points_1! });
+  return {
+    seasonId: sid,
+    gw,
+    opponent,
+    input: { gw: gw.gw, me: side(me, mine), opp: side(opponent, entries[0]), meetings },
+  };
 }
