@@ -9,6 +9,7 @@ import { PollVote } from './PollVote';
 import { PressChat } from './PressChat';
 import { ShareButton } from './ShareButton';
 import { LikeButton } from './LikeButton';
+import { shareText } from '@/lib/postShare';
 
 const KIND_LABEL: Record<string, string> = {
   gw_summary: 'Итоги тура',
@@ -394,7 +395,7 @@ function Actions({ item }: { item: FeedItem }) {
           <CommentIcon size={22} /><span className="sr-only">Комментарии:</span>{fmtInt(post.comments_count)}
         </span>
       )}
-      <ShareButton path={`/#post-${post.id}`} title={post.title} className="act act-end" />
+      <ShareButton path={`/p/${post.id}`} title={shareText(item).title} className="act act-end" />
     </div>
   );
 }

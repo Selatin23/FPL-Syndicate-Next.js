@@ -1,0 +1,163 @@
+import type { FeedItem } from './data';
+import type { Manager } from './types';
+import { fmtDec, fmtDeadline, fmtInt, fmtTenge, leagueDisplayName, plural } from './format';
+
+// Текст превью поста для Telegram, WhatsApp и т.п.: og:title и og:description.
+// Картинку рисует app/p/[id]/opengraph-image.tsx по тем же данным.
+
+export const KIND_TAG: Record<string, string> = {
+  gw_summary: 'Итоги тура',
+  h2h_rout: 'Разгром тура',
+  league_leader: 'Лидер лиги',
+  squid_update: 'Кальмар',
+  squid_winner: 'Кальмар',
+  press_conference: 'Пресс-конференция',
+  announcement: 'Объявление',
+  manager_post: 'Пост менеджера',
+  gw_preview: 'Анонс тура',
+  derby: 'Дерби тура',
+};
+
+export const n = (v: unknown) => (typeof v === 'number' ? v : Number(v));
+export const s = (v: unknown) => (v == null ? '' : String(v));
+
+/** Сторона матча в анонсе/дерби: { entry_id, team, manager, position }. */
+export interface Side {
+  entryId: number;
+  team: string;
+  manager: string;
+  position: number | null;
+}
+
+export function sideOf(v: unknown, managers: Map<number, Manager>): Side | null {
+  if (!v || typeof v !== 'object') return null;
+  const o = v as Record<string, unknown>;
+  const id = n(o.entry_id);
+  if (!Number.isFinite(id)) return null;
+  const m = managers.get(id);
+  return {
+    entryId: id,
+    team: s(o.team) || m?.team_name || '',
+    manager: s(o.manager) || m?.manager_name || '',
+    position: o.position == null ? null : n(o.position),
+  };
+}
+
+/** Обрезает по словам и ставит многоточие. */
+export function clip(text: string, max: number): string {
+  const t = text.replace(/\s+/g, ' ').trim();
+  if (t.length <= max) return t;
+  const cut = t.slice(0, max - 1);
+  const sp = cut.lastIndexOf(' ');
+  return `${(sp > max * 0.6 ? cut.slice(0, sp) : cut).replace(/[\s,.;:—-]+$/, '')}…`;
+}
+
+/** Первый отвеченный вопрос пресс-конференции (или первый вопрос, если ответов нет). */
+export function pressHighlight(item: FeedItem): { question: string; answer: string | null } | null {
+  const qs = item.conference?.questions ?? [];
+  const q = qs.find((x) => x.answer) ?? qs[0];
+  return q ? { question: q.question, answer: q.answer } : null;
+}
+
+export function leagueName(item: FeedItem): string {
+  if (item.league) return leagueDisplayName(item.league.name);
+  const l = s(item.post.payload.league);
+  return l ? leagueDisplayName(l) : '';
+}
+
+export function shareText(item: FeedItem): { title: string; description: string } {
+  const { post, managers } = item;
+  const p = post.payload;
+  const m = (id: unknown) => managers.get(n(id));
+  const league = leagueName(item);
+  const inLeague = league ? ` · Лига ${league}` : '';
+  const body = post.body ? clip(post.body, 220) : '';
+  const join = (...parts: string[]) => clip(parts.filter(Boolean).join(' '), 260);
+
+  switch (post.kind) {
+    case 'gw_summary': {
+      const top = m(post.entry_id);
+      return {
+        title: `Итоги GW${post.gw}: ${top ? `${top.manager_name} — ` : 'лучший тур — '}${s(p.top_points)} очков`,
+        description: join(
+          top ? `Лучший тур в синдикате у «${top.team_name}».` : '',
+          body || [
+            p.avg != null ? `Средний ${fmtDec(p.avg as number)}.` : '',
+            s(p.most_captained) ? `Капитан тура ${s(p.most_captained)}.` : '',
+          ].join(' '),
+        ),
+      };
+    }
+    case 'h2h_rout':
+      return {
+        title: `Разгром тура: ${s(p.winner_team)} ${s(p.winner_points)}:${s(p.loser_points)} ${s(p.loser_team)}`,
+        description: body || `Разница +${s(p.diff)}${league ? ` в лиге ${league}` : ''}, GW${post.gw}.`,
+      };
+    case 'derby': {
+      const a = sideOf(p.a, managers), b = sideOf(p.b, managers);
+      if (!a || !b) break;
+      return {
+        title: `Дерби GW${post.gw}: ${a.team} — ${b.team}`,
+        description: join(
+          [s(p.label), league ? `Лига ${league}` : ''].filter(Boolean).join(' · ') + '.',
+          'Кто победит? Голосуйте на сайте синдиката.',
+        ),
+      };
+    }
+    case 'gw_preview': {
+      const matches = (Array.isArray(p.matches) ? p.matches : [])
+        .map((x) => x as Record<string, unknown>)
+        .map((x) => ({ a: sideOf(x.a, managers), b: sideOf(x.b, managers) }))
+        .filter((x) => x.a && x.b)
+        .map((x) => `${x.a!.team} — ${x.b!.team}`);
+      return {
+        title: `Анонс GW${post.gw}: дедлайн ${fmtDeadline(s(p.deadline))}`,
+        description: join(matches.length ? `Главные матчи: ${matches.slice(0, 3).join(', ')}.` : '', body),
+      };
+    }
+    case 'press_conference': {
+      const hero = m(post.entry_id);
+      const hl = pressHighlight(item);
+      const opp = p.reason === 'prematch' ? sideOf(p.b, managers) : null;
+      const who = hero ? `${hero.manager_name} («${hero.team_name}»)` : '';
+      const title = opp
+        ? `Пресс-конференция перед матчем: ${hero?.team_name ?? s(p.team)} — ${opp.team}`
+        : `Пресс-конференция${who ? `: ${who}` : ` после GW${post.gw}`}`;
+      const description = hl
+        ? hl.answer ? join(`— ${hl.question}`, `— «${hl.answer}»`) : join(`Вопрос: ${hl.question}`, 'Ждём ответа.')
+        : body;
+      return { title, description };
+    }
+    case 'manager_post': {
+      const author = m(post.entry_id);
+      const name = author?.manager_name ?? (s(p.author_name) || 'Менеджер');
+      return {
+        title: `${name}${author?.team_name ? ` («${author.team_name}»)` : ''} в синдикате`,
+        description: body || (s(p.image_url) ? 'Картинка от менеджера.' : 'Пост менеджера.'),
+      };
+    }
+    case 'squid_update':
+      return {
+        title: `Игра в кальмара: в живых ${fmtInt(n(p.alive))} из ${fmtInt(n(p.total) || 180)}`,
+        description: join(`Цикл №${s(p.cycle)}, банк ${fmtTenge(n(p.bank))}.`, body),
+      };
+    case 'squid_winner': {
+      const w = m(p.winner);
+      return {
+        title: w ? `${w.manager_name} забирает банк «Кальмара»` : post.title,
+        description: join(`Цикл №${s(p.cycle)}.`, body),
+      };
+    }
+    case 'league_leader': {
+      const hero = m(post.entry_id);
+      return {
+        title: hero ? `${post.title}: ${hero.team_name}` : post.title,
+        description: join(
+          hero ? `${hero.manager_name}${p.h2h_points != null ? `, ${s(p.h2h_points)} ${plural(n(p.h2h_points), 'очко', 'очка', 'очков')} H2H` : ''}.` : '',
+          body,
+        ),
+      };
+    }
+  }
+  return { title: post.title, description: body || 'Синдикат Fantasy Premier League: 180 менеджеров, 9 лиг.' };
+}

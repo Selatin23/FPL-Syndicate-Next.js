@@ -3,6 +3,7 @@ import { getFeed, getSiteContext, FEED_FILTERS, type FeedFilter } from '@/lib/da
 import { DemoBanner, EmptyState, TopBar } from '@/components/Chrome';
 import { LeagueStories } from '@/components/LeagueStories';
 import { FeedCard } from '@/components/FeedCard';
+import { LegacyPostLink } from '@/components/LegacyPostLink';
 
 export const revalidate = 300;
 
@@ -33,6 +34,7 @@ export default async function FeedPage({ searchParams }: { searchParams: Promise
           </div>
         ))}
       </main>
+      <LegacyPostLink />
     </>
   );
 }
