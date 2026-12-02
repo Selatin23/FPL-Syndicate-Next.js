@@ -12,7 +12,7 @@ type State = { counts: Record<string, number>; mine: string | null };
 let pending: { ids: Set<string>; promise: Promise<PollsResponse> } | null = null;
 type PollsResponse = { available: boolean; manager?: boolean; polls: Record<string, State> };
 
-function pollState(id: string) {
+export function pollState(id: string) {
   if (!pending) {
     const ids = new Set<string>();
     const promise = new Promise<PollsResponse>((resolve) => {
