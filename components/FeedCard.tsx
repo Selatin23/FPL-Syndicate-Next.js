@@ -3,26 +3,14 @@ import type { FeedItem } from '@/lib/data';
 import type { Manager } from '@/lib/types';
 import { fmtDeadline, fmtDec, fmtInt, fmtTenge, leagueDisplayName, plural, timeAgo, timeLeft } from '@/lib/format';
 import { Avatar } from './Avatar';
-import { ClockIcon, CommentIcon, HeartIcon, MicIcon, SquidIcon } from './Icons';
+import { ClockIcon, MicIcon, SquidIcon } from './Icons';
 import { FormBadges } from './FormBadges';
 import { PollVote } from './PollVote';
 import { PressChat } from './PressChat';
 import { ShareButton } from './ShareButton';
 import { LikeButton } from './LikeButton';
+import { PostActions } from './PostActions';
 import { shareText } from '@/lib/postShare';
-
-const KIND_LABEL: Record<string, string> = {
-  gw_summary: 'Итоги тура',
-  h2h_rout: 'H2H',
-  league_leader: 'Лидер лиги',
-  squid_update: 'Кальмар',
-  squid_winner: 'Кальмар',
-  press_conference: 'Пресс-конференция',
-  announcement: 'Объявление',
-  manager_post: 'Пост',
-  gw_preview: 'Анонс',
-  derby: 'Дерби',
-};
 
 /** Сторона матча в анонсе: { entry_id, team, manager, position, h2h_points, form }. */
 interface PreviewSide {
@@ -72,7 +60,6 @@ export function FeedCard({ item, now }: { item: FeedItem; now: number }) {
             </div>
             <div className="meta">{author?.team_name ? `${author.team_name} · ` : ''}{post.gw ? `GW${post.gw} · ` : ''}{when}</div>
           </div>
-          {s(p.category) && <span className="chip chip-muted chip-sm">{s(p.category)}</span>}
         </div>
         {post.body && <p className="card-body card-body-post">{post.body}</p>}
         {/^(https:|data:image\/(png|jpeg|gif|webp);)/.test(image) && (
@@ -80,7 +67,7 @@ export function FeedCard({ item, now }: { item: FeedItem; now: number }) {
           // eslint-disable-next-line @next/next/no-img-element
           <img className="post-img" src={image} alt={`Картинка к посту: ${name}`} loading="lazy" />
         )}
-        <Actions item={item} />
+        <Actions item={item} tag={s(p.category)} />
       </article>
     );
   }
@@ -139,7 +126,7 @@ export function FeedCard({ item, now }: { item: FeedItem; now: number }) {
     const left = timeLeft(s(p.deadline) || null, now);
     return (
       <article className="card">
-        <SyndicateHead title="Синдикат" sub={`анонс · ${when}`} tag={KIND_LABEL[post.kind]} />
+        <SyndicateHead title="Синдикат" sub={`анонс · ${when}`} />
         <div className="panel">
           <div className="kicker">GW{post.gw} · АНОНС ТУРА</div>
           <div className="deadline">
@@ -195,7 +182,7 @@ export function FeedCard({ item, now }: { item: FeedItem; now: number }) {
       const line = (x: PreviewSide) => `№${x.position ?? '—'} · ${fmtInt(x.h2h_points)} ${plural(x.h2h_points ?? 0, 'очко', 'очка', 'очков')}`;
       return (
         <article className="card">
-          <SyndicateHead title={`Синдикат · Лига ${leagueName}`} sub={`анонс GW${post.gw} · ${when}`} tag={KIND_LABEL[post.kind]} />
+          <SyndicateHead title={`Синдикат · Лига ${leagueName}`} sub={`анонс GW${post.gw} · ${when}`} />
           <div className="panel">
             <div className="kicker kicker-orange">ДЕРБИ ТУРА · {s(p.label).toUpperCase()}</div>
             <div className="versus">
@@ -217,7 +204,7 @@ export function FeedCard({ item, now }: { item: FeedItem; now: number }) {
     const top = m(post.entry_id);
     return (
       <article className="card">
-        <SyndicateHead title="Синдикат" sub={`автопост · ${when}`} tag={KIND_LABEL[post.kind]} />
+        <SyndicateHead title="Синдикат" sub={`автопост · ${when}`} />
         <div className="panel">
           <div className="kicker">GW{post.gw} · ИТОГИ</div>
           <div className="big-row">
@@ -310,7 +297,7 @@ export function FeedCard({ item, now }: { item: FeedItem; now: number }) {
   const hero = m(post.entry_id);
   return (
     <article className="card">
-      <SyndicateHead title={`Синдикат${leagueSuffix}`} sub={`автопост · ${when}`} tag={KIND_LABEL[post.kind]} />
+      <SyndicateHead title={`Синдикат${leagueSuffix}`} sub={`автопост · ${when}`} />
       <div className="panel">
         <div className="kicker">{post.title.toUpperCase()}</div>
         {hero && (
@@ -332,7 +319,7 @@ export function FeedCard({ item, now }: { item: FeedItem; now: number }) {
   );
 }
 
-function SyndicateHead({ title, sub, tag }: { title: string; sub: string; tag?: string }) {
+function SyndicateHead({ title, sub }: { title: string; sub: string }) {
   return (
     <div className="card-head">
       {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -341,7 +328,6 @@ function SyndicateHead({ title, sub, tag }: { title: string; sub: string; tag?: 
         <div className="card-title">{title}</div>
         <div className="meta">{sub}</div>
       </div>
-      {tag && <span className="chip chip-muted chip-sm">{tag}</span>}
     </div>
   );
 }
@@ -384,18 +370,19 @@ function shortName(full: string) {
   return last ? `${first} ${last[0]}.` : first;
 }
 
-/** Лайк ставит вошедший в кабинет менеджер; комментарии пока только счётчик. */
-function Actions({ item }: { item: FeedItem }) {
+/**
+ * Низ карточки: рубрика (раньше стояла в шапке и сжимала строку с командой и
+ * временем), лайк, комментарии и «поделиться». Лайкают и комментируют
+ * менеджеры, вошедшие в кабинет; гости только читают.
+ */
+function Actions({ item, tag }: { item: FeedItem; tag?: string }) {
   const { post } = item;
   return (
-    <div className="actions">
-      <LikeButton postId={post.id} count={post.likes_count} />
-      {post.comments_count > 0 && (
-        <span className="act" title="Комментарии">
-          <CommentIcon size={22} /><span className="sr-only">Комментарии:</span>{fmtInt(post.comments_count)}
-        </span>
-      )}
-      <ShareButton path={`/p/${post.id}`} title={shareText(item).title} className="act act-end" />
-    </div>
+    <>
+      {tag && <div className="card-tags"><span className="chip chip-muted chip-sm">{tag}</span></div>}
+      <PostActions postId={post.id} count={post.comments_count}
+        like={<LikeButton postId={post.id} count={post.likes_count} />}
+        share={<ShareButton path={`/p/${post.id}`} title={shareText(item).title} className="act act-end" />} />
+    </>
   );
 }

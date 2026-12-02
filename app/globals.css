@@ -458,3 +458,24 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 .prematch .btn { width: 100%; }
 .prematch + .qa-list, .prematch + .meta { margin-top: 14px; }
 .panel-tight { padding: 14px; margin-bottom: 4px; }
+
+/* --- Рубрика поста и комментарии ----------------------------------------- */
+.card-tags { display: flex; gap: 6px; padding: 10px 14px 0; }
+.act-on { color: var(--text); }
+.link-btn { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; cursor: pointer; }
+.link-btn:disabled { opacity: 0.5; cursor: default; }
+.comments { border-top: 1px solid var(--line); padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 12px; }
+.comments-note { font-size: 14px; }
+.comments-login a { font-weight: 600; }
+.comment-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.comment { display: flex; gap: 10px; align-items: flex-start; }
+.comment .av { flex: none; }
+.comment-main { flex: 1; min-width: 0; }
+.comment-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.comment-name { font-weight: 600; font-size: 14px; }
+.comment-head .meta { font-size: 12px; }
+.comment-del { margin-left: auto; font-size: 12px; color: var(--muted); }
+.comment-body { margin: 2px 0 0; font-size: 14px; line-height: 1.4; white-space: pre-line; overflow-wrap: anywhere; }
+.comment-form { display: flex; gap: 8px; align-items: flex-end; }
+.comment-input { flex: 1; resize: none; min-height: 44px; max-height: 140px; field-sizing: content; }
+.comment-error { font-size: 13px; color: var(--orange); }

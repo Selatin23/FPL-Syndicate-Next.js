@@ -195,6 +195,16 @@ export interface FeedPost {
   published_at: string;
 }
 
+/** Комментарий к посту (миграция 20261202090000_post_comments.sql) вместе с автором. */
+export interface PostComment {
+  id: string;
+  post_id: string;
+  entry_id: number;
+  body: string;
+  created_at: string;
+  author: Pick<Manager, 'entry_id' | 'manager_name' | 'initials' | 'badge_url' | 'team_name'> | null;
+}
+
 export type PointsReason = 'prediction' | 'press_answer' | 'manager_post' | 'spend' | 'adjust';
 
 /** Строка журнала виртуальных очков (миграция 20261201200000_points.sql). */

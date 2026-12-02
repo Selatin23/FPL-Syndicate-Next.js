@@ -3,8 +3,8 @@ import { randomUUID } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getSource } from '../source';
 import { mockDb } from '../mock';
-import type { FeedPost, Manager, PointsEntry, PointsTotals, PressConference, PressQuestion } from '../types';
-import { POINTS } from '../points';
+import type { FeedPost, Manager, PointsEntry, PointsTotals, PostComment, PressConference, PressQuestion } from '../types';
+import { almatyDayStart, POINTS } from '../points';
 import { adminClient } from './admin';
 
 // Всё, что кабинет читает и пишет в обход публичного anon-ключа.
@@ -52,6 +52,11 @@ export interface MyPoints {
   history: PointsEntry[];
 }
 
+export type CommentStatus = 'ok' | 'not_found' | 'too_fast' | 'limit';
+
+/** Лимиты комментариев. Дублируют триггер post_comment_limit в базе. */
+export const COMMENT_LIMITS = { perDay: 30, gapSeconds: 15, length: 500 } as const;
+
 /** Лимит постов в день сработал в базе (триггер manager_post_limit). */
 export class PostsLimitError extends Error {}
 
@@ -76,6 +81,11 @@ export interface Store {
   /** Голос в опросе поста (дерби тура). voter: 'm:<entry_id>' или 'g:<hmac>'. */
   vote(postId: string, voter: string, choice: string, ipHash: string, ipLimit: number): Promise<PollState & { status: VoteStatus }>;
   polls(postIds: string[], voter: string | null): Promise<Record<string, PollState>>;
+  /** Видимые комментарии поста, старые сверху. null — таблицы ещё нет (миграция не применена). */
+  comments(postId: string, limit: number): Promise<PostComment[] | null>;
+  addComment(postId: string, entryId: number, body: string): Promise<{ status: CommentStatus; comment?: PostComment }>;
+  /** Удалить свой комментарий. false — не найден или чужой. */
+  deleteComment(commentId: string, entryId: number): Promise<boolean>;
   /** Баланс и последние начисления. null — журнала очков ещё нет в базе. */
   points(entryId: number, historyLimit: number): Promise<MyPoints | null>;
 }
@@ -226,6 +236,34 @@ function liveStore(sb: SupabaseClient): Store {
       }
       return out;
     },
+    async comments(postId, limit) {
+      if (!UUID.test(postId)) return [];
+      const res = await sb.from('post_comments')
+        .select('id, post_id, entry_id, body, created_at, author:managers(entry_id, manager_name, initials, badge_url, team_name)')
+        .eq('post_id', postId).eq('is_hidden', false).order('created_at', { ascending: true }).limit(limit);
+      if (res.error) {
+        console.warn('[comments] недоступны (миграция 20261202090000_post_comments.sql не применена?):', res.error.message);
+        return null;
+      }
+      return (res.data ?? []) as unknown as PostComment[];
+    },
+    async addComment(postId, entryId, body) {
+      if (!UUID.test(postId)) return { status: 'not_found' };
+      const post = must(await sb.from('feed_posts').select('id').eq('id', postId).eq('is_hidden', false).maybeSingle(), 'feed_posts');
+      if (!post) return { status: 'not_found' };
+      const res = await sb.from('post_comments').insert({ post_id: postId, entry_id: entryId, body })
+        .select('id, post_id, entry_id, body, created_at, author:managers(entry_id, manager_name, initials, badge_url, team_name)')
+        .single();
+      if (res.error?.message.includes('comments_too_fast')) return { status: 'too_fast' };
+      if (res.error?.message.includes('comments_limit')) return { status: 'limit' };
+      if (res.error?.code === '23503') return { status: 'not_found' };
+      return { status: 'ok', comment: must(res, 'post_comments insert') as unknown as PostComment };
+    },
+    async deleteComment(commentId, entryId) {
+      if (!UUID.test(commentId)) return false;
+      const res = await sb.from('post_comments').delete().eq('id', commentId).eq('entry_id', entryId).select('id');
+      return (must(res, 'post_comments delete') as { id: string }[]).length > 0;
+    },
     async points(entryId, historyLimit) {
       const [totals, history] = await Promise.all([
         sb.from('points_totals').select('*').eq('entry_id', entryId).maybeSingle(),
@@ -248,12 +286,40 @@ type DemoState = {
   votes: Map<string, Map<string, { choice: string; ip: string }>>; // post -> voter -> голос
   ledger: PointsEntry[]; // начисления за посты и ответы, сделанные в демо
   pendingPosts: Map<string, FeedPost>; // карточки созванных конференций до первого ответа
+  comments: Map<string, PostComment[]>; // post -> комментарии (демо-заготовки + написанные в демо)
 };
 const g = globalThis as typeof globalThis & { __fplCabinetDemo?: DemoState };
-const demo: DemoState = (g.__fplCabinetDemo ??= { guard: new Map(), likes: new Set(), votes: new Map(), ledger: [], pendingPosts: new Map() });
+const demo: DemoState = (g.__fplCabinetDemo ??= { guard: new Map(), likes: new Set(), votes: new Map(), ledger: [], pendingPosts: new Map(), comments: new Map() });
 demo.votes ??= new Map(); // состояние могло остаться от прошлой версии (hot reload)
 demo.ledger ??= [];
 demo.pendingPosts ??= new Map();
+demo.comments ??= new Map();
+
+const DEMO_COMMENTS = [
+  'Красиво зашло, завидую 🔥', 'Капитан решил всё.', 'Посмотрим, что скажешь после следующего тура 😏',
+  'Ставлю на ничью, как обычно.', 'Без уайлдкарда тут не обойтись.', 'Это было больно смотреть.',
+];
+
+function authorOf(m: Manager | undefined): PostComment['author'] {
+  return m ? { entry_id: m.entry_id, manager_name: m.manager_name, initials: m.initials, badge_url: m.badge_url, team_name: m.team_name } : null;
+}
+
+/** Демо-комментарии: столько, сколько показывает счётчик поста в демо-данных. */
+function demoThread(post: FeedPost): PostComment[] {
+  let list = demo.comments.get(post.id);
+  if (!list) {
+    const ms = mockDb().managers;
+    const seed = [...post.id].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+    const start = new Date(post.published_at).getTime();
+    list = Array.from({ length: post.comments_count }, (_, i) => {
+      const m = ms[(seed + i * 17) % ms.length];
+      return { id: `demo-c-${post.id}-${i}`, post_id: post.id, entry_id: m.entry_id, body: DEMO_COMMENTS[(seed + i) % DEMO_COMMENTS.length],
+        created_at: new Date(Math.min(Date.now(), start + (i + 1) * 7 * 60_000)).toISOString(), author: authorOf(m) };
+    });
+    demo.comments.set(post.id, list);
+  }
+  return list;
+}
 
 function demoAward(entryId: number, reason: PointsEntry['reason'], ref: string, points: number) {
   if (demo.ledger.some((l) => l.reason === reason && l.ref === ref && l.entry_id === entryId)) return;
@@ -384,6 +450,38 @@ function demoStore(): Store {
         const votes = demo.votes.get(id);
         return [id, { counts: demoCounts(votes), mine: (voter && votes?.get(voter)?.choice) || null }];
       }));
+    },
+    async comments(postId, limit) {
+      // Разные бандлы (страница, API, действия) собирают свои демо-базы: ветку берём из общей памяти.
+      const known = demo.comments.get(postId);
+      if (known) return known.slice(0, limit);
+      const post = db().feed_posts.find((p) => p.id === postId) ?? demo.pendingPosts.get(postId);
+      return post ? demoThread(post).slice(0, limit) : [];
+    },
+    async addComment(postId, entryId, body) {
+      const post = db().feed_posts.find((p) => p.id === postId);
+      if (!post) return { status: 'not_found' };
+      const mine = [...demo.comments.values()].flat().filter((c) => c.entry_id === entryId);
+      const now = Date.now();
+      if (mine.some((c) => now - Date.parse(c.created_at) < COMMENT_LIMITS.gapSeconds * 1000)) return { status: 'too_fast' };
+      if (mine.filter((c) => Date.parse(c.created_at) >= almatyDayStart().getTime()).length >= COMMENT_LIMITS.perDay) return { status: 'limit' };
+      const thread = demoThread(post);
+      const comment: PostComment = { id: randomUUID(), post_id: postId, entry_id: entryId, body, created_at: new Date(now).toISOString(),
+        author: authorOf(db().managers.find((m) => m.entry_id === entryId)) };
+      thread.push(comment);
+      post.comments_count = thread.length;
+      return { status: 'ok', comment };
+    },
+    async deleteComment(commentId, entryId) {
+      for (const [postId, thread] of demo.comments) {
+        const i = thread.findIndex((c) => c.id === commentId && c.entry_id === entryId);
+        if (i < 0) continue;
+        thread.splice(i, 1);
+        const post = db().feed_posts.find((p) => p.id === postId);
+        if (post) post.comments_count = thread.length;
+        return true;
+      }
+      return false;
     },
     async points(entryId, historyLimit) {
       const base = db().points_totals.find((t) => t.entry_id === entryId);
