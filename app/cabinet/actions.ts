@@ -4,7 +4,9 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getSiteContext } from '@/lib/data';
 import { endSession, sessionEntryId, startSession } from '@/lib/cabinet/session';
-import { getStore } from '@/lib/cabinet/store';
+import { getStore, PostsLimitError } from '@/lib/cabinet/store';
+import { almatyDayStart, POINTS, POSTS_PER_DAY } from '@/lib/points';
+import { plural } from '@/lib/format';
 import { LIMITS, POST_CATEGORIES, expectedPin, getCabinetUser, sniffImage } from '@/lib/cabinet';
 
 // Все записи кабинета идут только через эти серверные действия: браузер не
@@ -63,11 +65,12 @@ export async function answerQuestion(_prev: FormState, fd: FormData): Promise<Fo
   const deadlinePassed = conference.answer_deadline !== null && new Date(conference.answer_deadline).getTime() < Date.now();
   if (conference.status === 'expired' || deadlinePassed) return { error: 'Время на ответ вышло.' };
 
+  const first = !found.question.answer;
   await user.store.saveAnswer(questionId, answer);
   revalidatePath('/');
   revalidatePath(`/managers/${user.manager.entry_id}`);
   revalidatePath('/cabinet');
-  return { ok: true, message: 'Ответ опубликован в ленте.' };
+  return { ok: true, message: first ? `Ответ опубликован в ленте. +${POINTS.pressAnswer} очка.` : 'Ответ обновлён.' };
 }
 
 export async function saveBio(_prev: FormState, fd: FormData): Promise<FormState> {
@@ -103,24 +106,37 @@ export async function createPost(_prev: FormState, fd: FormData): Promise<FormSt
   }
   if (!body && !image) return { error: 'Пост пустой — добавьте текст или картинку.' };
 
+  // Лимит постов в день (сутки по Алматы). Здесь — для понятного ответа и чтобы
+  // не грузить картинку зря; гарантию без гонок даёт триггер в базе.
   const me = user.manager.entry_id;
-  const dayAgo = new Date(Date.now() - 24 * 3600_000).toISOString();
-  if ((await user.store.postsSince(me, dayAgo)) >= LIMITS.postsPerDay) {
-    return { error: `Не больше ${LIMITS.postsPerDay} постов в сутки.` };
-  }
+  const today = await user.store.postsSince(me, almatyDayStart().toISOString());
+  if (today >= POSTS_PER_DAY) return { error: LIMIT_MESSAGE };
 
   const imageUrl = image ? await user.store.uploadImage(me, image.bytes, image.mime, image.ext) : null;
-  await user.store.createPost(me, {
-    seasonId: ctx.season.id,
-    gw: ctx.currentGw?.gw ?? null,
-    category,
-    body: body || null,
-    imageUrl,
-    authorName: user.manager.manager_name,
-  });
+  try {
+    await user.store.createPost(me, {
+      seasonId: ctx.season.id,
+      gw: ctx.currentGw?.gw ?? null,
+      category,
+      body: body || null,
+      imageUrl,
+      authorName: user.manager.manager_name,
+    });
+  } catch (err) {
+    if (err instanceof PostsLimitError) return { error: LIMIT_MESSAGE };
+    throw err;
+  }
   revalidatePath('/');
-  return { ok: true, message: 'Опубликовано в ленте.' };
+  revalidatePath('/cabinet');
+  const left = POSTS_PER_DAY - today - 1;
+  return {
+    ok: true,
+    message: `Опубликовано в ленте. +${POINTS.post} очко. ` +
+      (left > 0 ? `Сегодня можно ещё ${left} ${plural(left, 'пост', 'поста', 'постов')}.` : 'На сегодня это последний пост.'),
+  };
 }
+
+const LIMIT_MESSAGE = `Не больше ${POSTS_PER_DAY} постов в день. Новый день начнётся в полночь по Алматы.`;
 
 export type LikeResult = { liked: boolean; likes: number } | { login: true } | { error: string };
 

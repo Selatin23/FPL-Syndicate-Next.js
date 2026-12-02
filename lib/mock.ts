@@ -8,7 +8,7 @@
 
 import type {
   Achievement, ChipUsed, CupEntry, FeedPost, Gameweek, GwScore, H2HMatch, League, Manager,
-  Db, PressConference, PressQuestion, Season, SeasonEntry, SquidCycle, SquidPlayer,
+  Db, PointsEntry, PointsTotals, PressConference, PressQuestion, Season, SeasonEntry, SquidCycle, SquidPlayer,
 } from './types';
 import { initialsOf, plural } from './format';
 
@@ -390,7 +390,7 @@ function build(now: number): Db {
     },
     hoursAgo: 0.2,
   });
-  oneLeague(2).forEach((h, i) => post({
+  oneLeague(3).forEach((h, i) => post({
     id: `mock-derby-${nextGw}-${h.slug}`, gw: nextGw, kind: 'derby', title: `Дерби тура · ${h.label}`, league_slug: h.slug,
     body: `${h.a.team} (№${h.a.position}) — ${h.b.team} (№${h.b.position}), лига ${leagueName(h.slug)}. Кто выиграет?`,
     payload: { label: h.label, league: leagueName(h.slug), a: h.a, b: h.b, poll: { options: ['a', 'draw', 'b'], closes_at: nextDeadlineIso } },
@@ -399,10 +399,45 @@ function build(now: number): Db {
 
   posts.sort((a, b) => b.published_at.localeCompare(a.published_at));
 
+  // --- Виртуальные очки: прогнозы на дерби, ответы, посты (как триггеры в базе) ----
+  const ledger: PointsEntry[] = [];
+  const add = (entry_id: number, gw: number, reason: PointsEntry['reason'], ref: string, points: number, detail = {}) =>
+    ledger.push({ id: ledger.length + 1, entry_id, season_id: SEASON, gw, reason, ref, points, detail,
+      created_at: new Date(now - (CURRENT_GW - gw + 1) * 7 * 24 * HOUR).toISOString() });
+  for (const mg of managers) {
+    const rr = rng(mg.entry_id);
+    const active = rr() < 0.55; // примерно половина менеджеров играет в прогнозы
+    for (let gw = 3; gw <= CURRENT_GW; gw++) {
+      if (active && rr() < 0.7) {
+        const choice = (['a', 'b', 'draw'] as const)[Math.floor(rr() * 2.15)];
+        const result = rr() < 0.08 ? 'draw' : rr() < 0.5 ? 'a' : 'b';
+        const pts = choice !== result ? 0 : result === 'draw' ? 5 : 3;
+        add(mg.entry_id, gw, 'prediction', `mock-derby-${gw}-${mg.entry_id}`, pts, { choice, result });
+      }
+      if (rr() < 0.12) add(mg.entry_id, gw, 'manager_post', `mock-post-${gw}-${mg.entry_id}`, 1);
+    }
+  }
+  for (const q of questions) {
+    const c = conferences.find((x) => x.id === q.conference_id);
+    if (c && q.answer) add(c.entry_id, c.gw, 'press_answer', q.id, 2);
+  }
+  const totals = new Map<number, PointsTotals>();
+  for (const l of ledger) {
+    const t = totals.get(l.entry_id) ?? { entry_id: l.entry_id, balance: 0, prediction_points: 0, predictions: 0, hits: 0,
+      press_points: 0, post_points: 0, updated_at: l.created_at };
+    t.balance += l.points;
+    if (l.reason === 'prediction') { t.predictions += 1; t.prediction_points += l.points; if (l.points > 0) t.hits += 1; }
+    if (l.reason === 'press_answer') t.press_points += l.points;
+    if (l.reason === 'manager_post') t.post_points += l.points;
+    if (l.created_at > t.updated_at) t.updated_at = l.created_at;
+    totals.set(l.entry_id, t);
+  }
+
   return {
     seasons, leagues: leagueRows, managers, season_entries: entries, gameweeks, gw_scores: scores,
     h2h_matches: matches, chips_used: chips, squid_cycles: squidCycles, squid_players: squidPlayers,
     cup_entries: cups, achievements, press_conferences: conferences, press_questions: questions, feed_posts: posts,
+    points_ledger: ledger, points_totals: [...totals.values()],
   };
 }
 

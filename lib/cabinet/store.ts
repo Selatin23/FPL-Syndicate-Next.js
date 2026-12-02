@@ -3,7 +3,8 @@ import { randomUUID } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getSource } from '../source';
 import { mockDb } from '../mock';
-import type { FeedPost, Manager, PressConference, PressQuestion } from '../types';
+import type { FeedPost, Manager, PointsEntry, PointsTotals, PressConference, PressQuestion } from '../types';
+import { POINTS } from '../points';
 import { adminClient } from './admin';
 
 // Всё, что кабинет читает и пишет в обход публичного anon-ключа.
@@ -33,6 +34,14 @@ export interface PollState {
   mine: string | null;
 }
 
+export interface MyPoints {
+  totals: PointsTotals | null;
+  history: PointsEntry[];
+}
+
+/** Лимит постов в день сработал в базе (триггер manager_post_limit). */
+export class PostsLimitError extends Error {}
+
 export interface Store {
   mode: 'live' | 'demo';
   loginAttempt(entryId: number, ok: boolean): Promise<LoginResult>;
@@ -50,6 +59,8 @@ export interface Store {
   /** Голос в опросе поста (дерби тура). voter: 'm:<entry_id>' или 'g:<hmac>'. */
   vote(postId: string, voter: string, choice: string, ipHash: string, ipLimit: number): Promise<PollState & { status: VoteStatus }>;
   polls(postIds: string[], voter: string | null): Promise<Record<string, PollState>>;
+  /** Баланс и последние начисления. null — журнала очков ещё нет в базе. */
+  points(entryId: number, historyLimit: number): Promise<MyPoints | null>;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -112,7 +123,7 @@ function liveStore(sb: SupabaseClient): Store {
     },
     async createPost(entryId, p) {
       const id = randomUUID();
-      must(await sb.from('feed_posts').insert({
+      const res = await sb.from('feed_posts').insert({
         id,
         season_id: p.seasonId,
         gw: p.gw,
@@ -122,7 +133,9 @@ function liveStore(sb: SupabaseClient): Store {
         body: p.body,
         payload: { category: p.category, image_url: p.imageUrl, author_name: p.authorName },
         dedupe_key: `manager_post:${id}`,
-      }), 'feed_posts insert');
+      });
+      if (res.error?.message.includes('posts_limit')) throw new PostsLimitError(res.error.message);
+      must(res, 'feed_posts insert');
       return id;
     },
     async uploadImage(entryId, bytes, mime, ext) {
@@ -165,6 +178,17 @@ function liveStore(sb: SupabaseClient): Store {
       }
       return out;
     },
+    async points(entryId, historyLimit) {
+      const [totals, history] = await Promise.all([
+        sb.from('points_totals').select('*').eq('entry_id', entryId).maybeSingle(),
+        sb.from('points_ledger').select('*').eq('entry_id', entryId).order('created_at', { ascending: false }).limit(historyLimit),
+      ]);
+      if (totals.error || history.error) {
+        console.warn('[cabinet] очки недоступны (миграция 20261201200000_points.sql не применена?):', (totals.error ?? history.error)?.message);
+        return null;
+      }
+      return { totals: (totals.data as PointsTotals | null) ?? null, history: (history.data ?? []) as PointsEntry[] };
+    },
   };
 }
 
@@ -174,10 +198,17 @@ type DemoState = {
   guard: Map<number, { fails: number; level: number; until: number }>;
   likes: Set<string>;
   votes: Map<string, Map<string, { choice: string; ip: string }>>; // post -> voter -> голос
+  ledger: PointsEntry[]; // начисления за посты и ответы, сделанные в демо
 };
 const g = globalThis as typeof globalThis & { __fplCabinetDemo?: DemoState };
-const demo: DemoState = (g.__fplCabinetDemo ??= { guard: new Map(), likes: new Set(), votes: new Map() });
-demo.votes ??= new Map(); // состояние могло остаться от версии без голосований (hot reload)
+const demo: DemoState = (g.__fplCabinetDemo ??= { guard: new Map(), likes: new Set(), votes: new Map(), ledger: [] });
+demo.votes ??= new Map(); // состояние могло остаться от прошлой версии (hot reload)
+demo.ledger ??= [];
+
+function demoAward(entryId: number, reason: PointsEntry['reason'], ref: string, points: number) {
+  if (demo.ledger.some((l) => l.reason === reason && l.ref === ref && l.entry_id === entryId)) return;
+  demo.ledger.unshift({ id: Date.now(), entry_id: entryId, season_id: null, gw: null, reason, ref, points, detail: {}, created_at: new Date().toISOString() });
+}
 
 function demoCounts(votes: Map<string, { choice: string }> | undefined): Record<string, number> {
   const counts: Record<string, number> = {};
@@ -218,6 +249,8 @@ function demoStore(): Store {
     async saveAnswer(questionId, answer) {
       const q = db().press_questions.find((x) => x.id === questionId);
       if (!q) return;
+      const c0 = db().press_conferences.find((x) => x.id === q.conference_id);
+      if (c0 && !q.answer) demoAward(c0.entry_id, 'press_answer', q.id, POINTS.pressAnswer);
       q.answer = answer;
       q.answered_at = new Date().toISOString();
       const c = db().press_conferences.find((x) => x.id === q.conference_id);
@@ -244,6 +277,7 @@ function demoStore(): Store {
         likes_count: 0, comments_count: 0, published_at: new Date().toISOString(),
       };
       db().feed_posts.unshift(post);
+      demoAward(entryId, 'manager_post', id, POINTS.post);
       return id;
     },
     async uploadImage(_entryId, bytes, mime) {
@@ -280,6 +314,21 @@ function demoStore(): Store {
         const votes = demo.votes.get(id);
         return [id, { counts: demoCounts(votes), mine: (voter && votes?.get(voter)?.choice) || null }];
       }));
+    },
+    async points(entryId, historyLimit) {
+      const base = db().points_totals.find((t) => t.entry_id === entryId);
+      const extra = demo.ledger.filter((l) => l.entry_id === entryId);
+      const history = [...extra, ...db().points_ledger.filter((l) => l.entry_id === entryId)
+        .sort((a, b) => b.created_at.localeCompare(a.created_at))].slice(0, historyLimit);
+      if (!base && !extra.length) return { totals: null, history };
+      const t: PointsTotals = { ...(base ?? { entry_id: entryId, balance: 0, prediction_points: 0, predictions: 0, hits: 0,
+        press_points: 0, post_points: 0, updated_at: new Date().toISOString() }) };
+      for (const l of extra) {
+        t.balance += l.points;
+        if (l.reason === 'press_answer') t.press_points += l.points;
+        if (l.reason === 'manager_post') t.post_points += l.points;
+      }
+      return { totals: t, history };
     },
   };
 }

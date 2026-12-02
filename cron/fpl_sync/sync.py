@@ -394,8 +394,19 @@ def _sync(cfg, db: Supabase, errors: list[str]) -> dict:
     # Просроченные пресс-конференции без ответа
     db.update("press_conferences", {"status": "eq.open", "answer_deadline": f"lt.{_now()}"}, {"status": "expired"})
 
+    # Очки за прогнозы на дерби: по турам, которые FPL окончательно закрыл.
+    # Функция идемпотентна, повторный запуск ничего не дублирует.
+    settled = None
+    try:
+        settled = db.rpc("points_settle_predictions")
+    except SupabaseError as exc:
+        if "points_settle_predictions" not in str(exc):
+            raise
+        log.warning("Нет функции points_settle_predictions: миграция 20261201200000_points.sql не применена")
+
     return {"season": season_id, "current_gw": current, "last_checked_gw": last_checked,
-            "teams_loaded": len(ids), "teams_in_roster": len(roster.entry_ids)}
+            "teams_loaded": len(ids), "teams_in_roster": len(roster.entry_ids),
+            "predictions_settled": settled}
 
 
 def _now() -> str:

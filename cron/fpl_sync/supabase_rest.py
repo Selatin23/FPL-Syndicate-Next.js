@@ -99,6 +99,14 @@ class Supabase:
         )
         self._check(resp, f"delete {table}")
 
+    def rpc(self, fn: str, args: dict | None = None) -> Any:
+        """Вызов SQL-функции (POST /rest/v1/rpc/<fn>)."""
+        if self.dry_run:
+            return None
+        resp = self._http.post(f"{self.base}/rpc/{fn}", json=args or {}, timeout=TIMEOUT)
+        self._check(resp, f"rpc {fn}")
+        return resp.json() if resp.content else None
+
     def select(self, table: str, params: dict[str, str], page_size: int = 1000) -> list[dict[str, Any]]:
         """SELECT с постраничной выборкой: Supabase отдаёт не больше 1000 строк за раз."""
         if self.dry_run:

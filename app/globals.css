@@ -440,3 +440,15 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 .poll-pct { font-variant-numeric: tabular-nums; flex: none; }
 .poll-meta { font-size: 12px; color: var(--text-2); }
 .score-vs { font-size: 18px; color: var(--faint); }
+
+/* --- Виртуальные очки и прогнозы ------------------------------------------- */
+.poll-points { font-size: 12px; color: var(--accent); }
+.poll-points a { color: var(--accent); text-decoration: underline; }
+.points-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.points-head .h { margin: 0; }
+.points-balance { font: 700 28px var(--font-display); color: var(--accent); font-variant-numeric: tabular-nums; }
+.points-rules { margin: 14px 0 8px; padding-left: 18px; display: flex; flex-direction: column; gap: 2px; }
+.badge-points { color: var(--accent); }
+.cup-row-head { min-height: 28px; font-size: 12px; }
+.cup-row-head .cup-dir { font-weight: 400; }
+.card-pad > .meta + .cup { margin-top: 10px; }

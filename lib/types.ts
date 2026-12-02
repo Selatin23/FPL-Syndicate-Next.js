@@ -195,6 +195,34 @@ export interface FeedPost {
   published_at: string;
 }
 
+export type PointsReason = 'prediction' | 'press_answer' | 'manager_post' | 'spend' | 'adjust';
+
+/** Строка журнала виртуальных очков (миграция 20261201200000_points.sql). */
+export interface PointsEntry {
+  id: number;
+  entry_id: number;
+  season_id: string | null;
+  gw: number | null;
+  reason: PointsReason;
+  ref: string;
+  points: number;
+  /** Прогноз: { choice: 'a'|'draw'|'b', result: 'a'|'draw'|'b', score: '64:58' } */
+  detail: Record<string, unknown>;
+  created_at: string;
+}
+
+/** Баланс и статистика прогнозов менеджера (представление points_totals). */
+export interface PointsTotals {
+  entry_id: number;
+  balance: number;
+  prediction_points: number;
+  predictions: number;
+  hits: number;
+  press_points: number;
+  post_points: number;
+  updated_at: string;
+}
+
 export interface Tables {
   seasons: Season;
   leagues: League;
@@ -211,6 +239,8 @@ export interface Tables {
   press_conferences: PressConference;
   press_questions: PressQuestion;
   feed_posts: FeedPost;
+  points_ledger: PointsEntry;
+  points_totals: PointsTotals;
 }
 
 export type TableName = keyof Tables;

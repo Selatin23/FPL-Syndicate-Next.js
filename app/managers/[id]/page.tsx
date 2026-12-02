@@ -6,7 +6,7 @@ import { getManagerPage, getSiteContext } from '@/lib/data';
 import { BackHeader, DemoBanner, EmptyState } from '@/components/Chrome';
 import { Avatar } from '@/components/Avatar';
 import { ShareButton } from '@/components/ShareButton';
-import { CHIP_NAMES, fmtInt } from '@/lib/format';
+import { CHIP_NAMES, fmtInt, plural } from '@/lib/format';
 
 export const revalidate = 300;
 
@@ -34,7 +34,7 @@ export default async function ManagerPage({ params }: Props) {
   if (id === null) notFound();
   const [ctx, page] = await Promise.all([getSiteContext(), getManagerPage(id)]);
   if (!page) notFound();
-  const { manager, entry, league, recent, chips, conferences, achievements, squid, cup, nextOpponent } = page;
+  const { manager, entry, league, recent, chips, conferences, achievements, squid, cup, nextOpponent, points } = page;
   const max = Math.max(1, ...recent.map((s) => s.points));
   const answeredQuestions = conferences.flatMap((c) => c.questions.filter((q) => q.answer).map((q) => ({ q, gw: c.conference.gw })));
 
@@ -60,6 +60,12 @@ export default async function ManagerPage({ params }: Props) {
           {entry?.best_gw && <span className="badge">Лучший тур GW{entry.best_gw} · {entry.best_gw_points}</span>}
           {squid?.alive && <span className="badge badge-orange">Жив в «Кальмаре»</span>}
           {cup && <span className="badge">{cupLabel(cup.competition, cup.direction)}{cup.position ? ` · ${cup.position}-й` : ''}</span>}
+          {points && points.balance > 0 && (
+            <span className="badge badge-points" title="Виртуальные очки за прогнозы, ответы на пресс-конференциях и посты">
+              ★ {fmtInt(points.balance)} {plural(points.balance, 'очко', 'очка', 'очков')} синдиката
+            </span>
+          )}
+          {points && points.predictions > 0 && <span className="badge">Прогнозы: {points.hits} из {points.predictions}</span>}
           {nextOpponent && <Link className="badge" href={`/managers/${nextOpponent.entry_id}`}>Следующий соперник: {nextOpponent.team_name}</Link>}
         </div>
         <div className="buttons">

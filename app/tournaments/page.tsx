@@ -1,7 +1,8 @@
 import { pageMeta } from '@/lib/seo';
 import Link from 'next/link';
 import type { Metadata } from 'next';
-import { getSiteContext, getStatusBoard, getTournaments } from '@/lib/data';
+import { getPredictors, getSiteContext, getStatusBoard, getTournaments, type PredictorRow } from '@/lib/data';
+import { POINTS } from '@/lib/points';
 import { StatusBoard } from '@/components/StatusBoard';
 import { BackHeader, DemoBanner, EmptyState } from '@/components/Chrome';
 import { Avatar } from '@/components/Avatar';
@@ -9,10 +10,10 @@ import { SquidIcon } from '@/components/Icons';
 import { fmtDec, fmtInt, fmtTenge } from '@/lib/format';
 
 export const revalidate = 300;
-export const metadata: Metadata = pageMeta('Турниры', 'Турниры синдиката FPL: «Игра в кальмара», еврокубки и статус синдиката.', '/tournaments');
+export const metadata: Metadata = pageMeta('Турниры', 'Турниры синдиката FPL: «Игра в кальмара», еврокубки, лучшие прогнозисты и статус синдиката.', '/tournaments');
 
 export default async function TournamentsPage() {
-  const [ctx, data, status] = await Promise.all([getSiteContext(), getTournaments(), getStatusBoard()]);
+  const [ctx, data, status, predictors] = await Promise.all([getSiteContext(), getTournaments(), getStatusBoard(), getPredictors(10)]);
   const current = data.cycles.find((c) => c.end_gw === null);
   const finished = data.cycles.filter((c) => c.end_gw !== null);
   const total = ctx.leagues.reduce((s, l) => s + l.managers_count, 0);
@@ -26,6 +27,8 @@ export default async function TournamentsPage() {
       <DemoBanner ctx={ctx} />
       <main className="cards">
         <StatusBoard board={status} />
+
+        <Predictors rows={predictors} />
 
         <section className="card card-pad">
           <div className="card-head card-head-flat">
@@ -73,6 +76,36 @@ export default async function TournamentsPage() {
         </section>
       </main>
     </>
+  );
+}
+
+function Predictors({ rows }: { rows: PredictorRow[] }) {
+  return (
+    <section className="card card-pad" aria-labelledby="predictors-h">
+      <h2 className="h" id="predictors-h">Лучшие прогнозисты</h2>
+      <p className="meta">
+        Менеджеры угадывают победителей в дерби тура: +{POINTS.predictionWin} очка за победителя, +{POINTS.predictionDraw} за ничью.
+        Прогноз делается в ленте или в кабинете до дедлайна.
+      </p>
+      {rows.length === 0 ? <EmptyState>Первые очки появятся, когда закроется тур с прогнозами.</EmptyState> : (
+        <div className="cup">
+          <div className="cup-row cup-row-head meta">
+            <span className="trow-pos">#</span>
+            <span className="cup-name">Менеджер</span>
+            <span className="cup-dir">угадано</span>
+            <span className="r">очки</span>
+          </div>
+          {rows.map(({ manager, totals }, i) => (
+            <Link key={manager.entry_id} href={`/managers/${manager.entry_id}`} className="cup-row">
+              <span className="trow-pos">{i + 1}</span>
+              <span className="cup-name">{manager.manager_name}</span>
+              <span className="cup-dir">{totals.hits} из {totals.predictions}</span>
+              <span className="r">{fmtInt(totals.prediction_points)}</span>
+            </Link>
+          ))}
+        </div>
+      )}
+    </section>
   );
 }
 

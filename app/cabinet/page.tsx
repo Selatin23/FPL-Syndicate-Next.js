@@ -1,11 +1,14 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Suspense } from 'react';
-import { getManagerPage, getManagers, getSiteContext } from '@/lib/data';
+import { getLatestDerbies, getManagerPage, getManagers, getSiteContext } from '@/lib/data';
 import { getCabinetUser, POST_CATEGORIES, type CabinetUser } from '@/lib/cabinet';
-import { cabinetMode, type MyConference } from '@/lib/cabinet/store';
+import { cabinetMode, type MyConference, type MyPoints } from '@/lib/cabinet/store';
+import { POINTS, POSTS_PER_DAY, REASON_LABEL } from '@/lib/points';
+import type { PointsEntry } from '@/lib/types';
+import { FeedCard } from '@/components/FeedCard';
 import { chipInventory, managerSummary, playerLookup, squadAlerts, squadDiff } from '@/lib/cabinet/fpl';
-import { fmtInt, timeLeft } from '@/lib/format';
+import { fmtInt, plural, timeAgo, timeLeft } from '@/lib/format';
 import { Avatar } from '@/components/Avatar';
 import { BackHeader } from '@/components/Chrome';
 import { AnswerForm, BioForm, LoginForm, PostForm } from '@/components/cabinet/Forms';
@@ -56,7 +59,9 @@ async function Login({ demo }: { demo: boolean }) {
 async function Dashboard({ user, demo }: { user: CabinetUser; demo: boolean }) {
   const { store, manager } = user;
   const entryId = manager.entry_id;
-  const [ctx, page, conferences] = await Promise.all([getSiteContext(), getManagerPage(entryId), store.conferences(entryId)]);
+  const [ctx, page, conferences, points, derbies] = await Promise.all([
+    getSiteContext(), getManagerPage(entryId), store.conferences(entryId), store.points(entryId, 6), getLatestDerbies(),
+  ]);
   const currentGw = ctx.currentGw?.gw ?? null;
   const nextGw = ctx.nextGw?.gw ?? (currentGw !== null ? currentGw + 1 : null);
   const insight = nextGw ? await store.aiInsight(entryId, nextGw) : null;
@@ -89,6 +94,19 @@ async function Dashboard({ user, demo }: { user: CabinetUser; demo: boolean }) {
             <form action={logout} className="btn-form"><button className="btn btn-secondary">Выйти</button></form>
           </div>
         </section>
+
+        {points && <PointsCard points={points} now={now} />}
+
+        {derbies.length > 0 && (
+          <section className="card card-pad" aria-labelledby="predict-h">
+            <h2 className="h" id="predict-h">Прогнозы тура</h2>
+            <p className="meta">
+              Выберите победителя в дерби GW{derbies[0].post.gw} до дедлайна: +{POINTS.predictionWin} очка за угаданного победителя,
+              +{POINTS.predictionDraw} за угаданную ничью. Очки начисляются, когда FPL закроет тур.
+            </p>
+          </section>
+        )}
+        {derbies.map((item) => <FeedCard key={item.post.id} item={item} now={now} />)}
 
         <section className="card card-pad" aria-labelledby="press-h">
           <h2 className="h" id="press-h">Пресс-конференция</h2>
@@ -135,6 +153,47 @@ async function Dashboard({ user, demo }: { user: CabinetUser; demo: boolean }) {
       </div>
     </>
   );
+}
+
+function PointsCard({ points, now }: { points: MyPoints; now: number }) {
+  const t = points.totals;
+  return (
+    <section className="card card-pad" aria-labelledby="points-h">
+      <div className="points-head">
+        <h2 className="h" id="points-h">Очки синдиката</h2>
+        <div className="points-balance">{fmtInt(t?.balance ?? 0)}</div>
+      </div>
+      <div className="stats3">
+        <MiniStat label="Прогнозы" value={t?.predictions ? `${t.hits} из ${t.predictions}` : '—'} />
+        <MiniStat label="За прогнозы" value={fmtInt(t?.prediction_points ?? 0)} />
+        <MiniStat label="Пресса и посты" value={fmtInt((t?.press_points ?? 0) + (t?.post_points ?? 0))} />
+      </div>
+      {points.history.length > 0 && (
+        <div className="ach ach-top">
+          {points.history.map((l) => (
+            <div key={`${l.reason}:${l.ref}`} className="ach-row">
+              <span>{historyLabel(l)}</span>
+              <span className="meta"><span className={l.points > 0 ? 'accent-text' : ''}>{l.points > 0 ? `+${l.points}` : l.points}</span> · {timeAgo(l.created_at, now)}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      <ul className="points-rules meta">
+        <li>Прогноз на дерби тура: +{POINTS.predictionWin} за победителя, +{POINTS.predictionDraw} за ничью</li>
+        <li>Ответ на вопрос пресс-конференции: +{POINTS.pressAnswer}</li>
+        <li>Пост в ленте: +{POINTS.post}, не больше {POSTS_PER_DAY} {plural(POSTS_PER_DAY, 'поста', 'постов', 'постов')} в день</li>
+      </ul>
+      <p className="meta">Очки виртуальные: их нельзя купить или обменять на деньги и призы. Скоро их можно будет тратить внутри синдиката.</p>
+    </section>
+  );
+}
+
+function historyLabel(l: PointsEntry): string {
+  const label = REASON_LABEL[l.reason] ?? l.reason;
+  if (l.reason !== 'prediction') return l.gw ? `${label} · GW${l.gw}` : label;
+  const d = l.detail as { pick?: string; score?: string };
+  const pick = d.pick ? ` «${d.pick}»` : '';
+  return `${label} GW${l.gw ?? ''}${pick}: ${l.points > 0 ? 'угадан' : 'мимо'}${d.score ? `, ${d.score}` : ''}`;
 }
 
 function isAnswerable({ conference }: MyConference, now: number) {
