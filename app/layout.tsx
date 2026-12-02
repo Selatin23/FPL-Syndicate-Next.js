@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import { Inter, Unbounded } from 'next/font/google';
+import { Analytics } from '@vercel/analytics/next';
 import { BottomNav } from '@/components/BottomNav';
 import { SITE_DESCRIPTION, SITE_NAME, pageMeta } from '@/lib/seo';
 import './globals.css';
@@ -29,6 +30,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           {children}
           <BottomNav />
         </div>
+        <Analytics />
       </body>
     </html>
   );
