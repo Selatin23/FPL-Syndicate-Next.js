@@ -21,3 +21,20 @@ export function pageMeta(title: string | null, description: string, path: string
     twitter: { card: 'summary', title: full, description, images: [OG_IMAGE.url] },
   };
 }
+
+/**
+ * Превью отдельного поста: большая картинка 1200×630 (её отдаёт
+ * app/p/[id]/opengraph-image.tsx — Next сам добавит og:image), заголовок и текст поста.
+ */
+export function postMeta(title: string, description: string, path: string, publishedAt?: string): Metadata {
+  return {
+    title,
+    description,
+    alternates: { canonical: path },
+    openGraph: {
+      type: 'article', locale: 'ru_RU', siteName: SITE_NAME, url: path,
+      title, description, ...(publishedAt ? { publishedTime: publishedAt } : {}),
+    },
+    twitter: { card: 'summary_large_image', title, description },
+  };
+}

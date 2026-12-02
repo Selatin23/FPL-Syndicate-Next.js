@@ -10,6 +10,7 @@ import { PressChat } from './PressChat';
 import { ShareButton } from './ShareButton';
 import { LikeButton } from './LikeButton';
 import { PostActions } from './PostActions';
+import { shareText } from '@/lib/postShare';
 
 /** Сторона матча в анонсе: { entry_id, team, manager, position, h2h_points, form }. */
 interface PreviewSide {
@@ -381,7 +382,7 @@ function Actions({ item, tag }: { item: FeedItem; tag?: string }) {
       {tag && <div className="card-tags"><span className="chip chip-muted chip-sm">{tag}</span></div>}
       <PostActions postId={post.id} count={post.comments_count}
         like={<LikeButton postId={post.id} count={post.likes_count} />}
-        share={<ShareButton path={`/#post-${post.id}`} title={post.title} className="act act-end" />} />
+        share={<ShareButton path={`/p/${post.id}`} title={shareText(item).title} className="act act-end" />} />
     </>
   );
 }
