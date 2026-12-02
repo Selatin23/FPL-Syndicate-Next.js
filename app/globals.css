@@ -479,3 +479,19 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 .comment-form { display: flex; gap: 8px; align-items: flex-end; }
 .comment-input { flex: 1; resize: none; min-height: 44px; max-height: 140px; field-sizing: content; }
 .comment-error { font-size: 13px; color: var(--orange); }
+.predict-list { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
+.predict-row { display: flex; flex-direction: column; gap: 6px; }
+.predict-head { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.predict-opts { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 6px; }
+.predict-opt {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 44px; padding: 6px 8px;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--card-2); color: var(--text); font: 500 13px var(--font-body, inherit); cursor: pointer;
+}
+.predict-opt:disabled { cursor: default; }
+.predict-opt:not(:disabled):hover { border-color: var(--accent); }
+.predict-opt-mine { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.predict-opt-draw { padding: 6px 12px; }
+.predict-team { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.predict-pct { font-size: 11px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.predict-note { font-size: 12px; color: var(--orange); }
+.predict-closed { margin-top: 10px; }

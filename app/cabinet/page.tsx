@@ -8,7 +8,9 @@ import { getCabinetUser, POST_CATEGORIES, type CabinetUser } from '@/lib/cabinet
 import { cabinetMode, type MyConference, type MyPoints } from '@/lib/cabinet/store';
 import { POINTS, POSTS_PER_DAY, REASON_LABEL } from '@/lib/points';
 import type { PointsEntry } from '@/lib/types';
-import { FeedCard } from '@/components/FeedCard';
+import { PredictionList, type PredictionRow } from '@/components/PredictionList';
+import type { FeedItem } from '@/lib/data';
+import { leagueDisplayName } from '@/lib/format';
 import { chipInventory, managerSummary, playerLookup, squadAlerts, squadDiff } from '@/lib/cabinet/fpl';
 import { fmtInt, plural, timeAgo, timeLeft } from '@/lib/format';
 import { Avatar } from '@/components/Avatar';
@@ -67,6 +69,7 @@ async function Dashboard({ user, demo }: { user: CabinetUser; demo: boolean }) {
   ]);
   const currentGw = ctx.currentGw?.gw ?? null;
   const nextGw = ctx.nextGw?.gw ?? (currentGw !== null ? currentGw + 1 : null);
+  const predictions = predictionsFrom(derbies, ctx, Date.now());
   const insight = nextGw ? await store.aiInsight(entryId, nextGw) : null;
   const now = Date.now();
   const open = conferences.filter((c) => isAnswerable(c, now));
@@ -106,16 +109,7 @@ async function Dashboard({ user, demo }: { user: CabinetUser; demo: boolean }) {
 
         {points && <PointsCard points={points} now={now} />}
 
-        {derbies.length > 0 && (
-          <section className="card card-pad" aria-labelledby="predict-h">
-            <h2 className="h" id="predict-h">Прогнозы тура</h2>
-            <p className="meta">
-              Выберите победителя в дерби GW{derbies[0].post.gw} до дедлайна: +{POINTS.predictionWin} очка за угаданного победителя,
-              +{POINTS.predictionDraw} за угаданную ничью. Очки начисляются, когда FPL закроет тур.
-            </p>
-          </section>
-        )}
-        {derbies.map((item) => <FeedCard key={item.post.id} item={item} now={now} />)}
+        {predictions && <PredictionsCard {...predictions} />}
 
         <section className="card card-pad" aria-labelledby="press-h">
           <h2 className="h" id="press-h">Пресс-конференция</h2>
@@ -199,6 +193,45 @@ function PrematchSide({ manager, line, link }: { manager: Manager; line: string;
     </>
   );
   return link ? <Link href={`/managers/${manager.entry_id}`} className="side">{body}</Link> : <div className="side">{body}</div>;
+}
+
+/**
+ * Дерби последнего анонсированного тура одной компактной карточкой.
+ * Тур, который FPL уже закрыл, не показываем: итог прогноза — в истории очков.
+ */
+function predictionsFrom(derbies: FeedItem[], ctx: { currentGw: { gw: number; data_checked: boolean } | null }, now: number) {
+  if (!derbies.length) return null;
+  const gw = derbies[0].post.gw ?? 0;
+  if (ctx.currentGw && ctx.currentGw.data_checked && ctx.currentGw.gw >= gw) return null;
+  const rows: PredictionRow[] = derbies.flatMap(({ post, league }) => {
+    const p = post.payload as { a?: { team?: string }; b?: { team?: string }; label?: string; league?: string; poll?: { closes_at?: string } };
+    if (!p.a?.team || !p.b?.team) return [];
+    return [{
+      postId: post.id, a: p.a.team, b: p.b.team, label: p.label ?? 'Матч тура',
+      league: `Лига ${leagueDisplayName(league?.name ?? p.league ?? '')}`, closesAt: p.poll?.closes_at ?? null,
+    }];
+  });
+  if (!rows.length) return null;
+  const closed = rows.every((r) => r.closesAt !== null && Date.parse(r.closesAt) <= now);
+  return { gw, rows, closed, deadline: rows[0].closesAt };
+}
+
+function PredictionsCard({ gw, rows, closed, deadline }: { gw: number; rows: PredictionRow[]; closed: boolean; deadline: string | null }) {
+  const left = timeLeft(deadline, Date.now());
+  return (
+    <section className="card card-pad" aria-labelledby="predict-h">
+      <div className="points-head">
+        <h2 className="h" id="predict-h">Прогнозы GW{gw}</h2>
+        <span className="meta">{closed ? 'приём закрыт' : left ?? ''}</span>
+      </div>
+      <p className="meta">
+        {closed
+          ? 'Ждём итогов тура: очки придут, когда FPL закроет тур, и появятся в истории выше.'
+          : `Кто выиграет дерби? +${POINTS.predictionWin} за победителя, +${POINTS.predictionDraw} за ничью. Выбор можно менять до дедлайна.`}
+      </p>
+      <PredictionList rows={rows} />
+    </section>
+  );
 }
 
 function PointsCard({ points, now }: { points: MyPoints; now: number }) {
