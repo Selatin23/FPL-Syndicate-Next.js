@@ -1,7 +1,7 @@
 'use client';
 
 import { useActionState, useEffect, useRef, useState } from 'react';
-import { answerQuestion, createPost, login, saveBio, type FormState } from '@/app/cabinet/actions';
+import { answerQuestion, callPrematchConference, createPost, login, saveBio, type FormState } from '@/app/cabinet/actions';
 
 const initial: FormState = {};
 
@@ -91,6 +91,16 @@ export function AnswerForm({ questionId, initialAnswer, options }: {
 }
 
 const CUSTOM = -1;
+
+export function CallConferenceForm({ gw }: { gw: number }) {
+  const [state, action, busy] = useActionState(callPrematchConference, initial);
+  return (
+    <form action={action} className="form form-tight">
+      <button className="btn btn-primary" disabled={busy}>{busy ? 'Собираю журналистов…' : `Созвать пресс-конференцию к GW${gw}`}</button>
+      <Status state={state} />
+    </form>
+  );
+}
 
 export function BioForm({ bio }: { bio: string | null }) {
   const [state, action, busy] = useActionState(saveBio, initial);

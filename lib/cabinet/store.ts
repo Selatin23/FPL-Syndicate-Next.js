@@ -28,6 +28,19 @@ export interface NewPost {
   authorName: string;
 }
 
+/** Пресс-конференция, которую менеджер созвал сам (перед матчем тура). */
+export interface NewConference {
+  seasonId: string;
+  gw: number;
+  entryId: number;
+  reason: string;
+  deadline: string | null;
+  dedupeKey: string;
+  questions: { question: string; options: string[] }[];
+  /** Карточка в ленте. Создаётся скрытой и появляется с первым ответом. */
+  post: { title: string; body: string; payload: Record<string, unknown> };
+}
+
 export type VoteStatus = 'ok' | 'closed' | 'not_found' | 'bad_choice' | 'limit';
 export interface PollState {
   counts: Record<string, number>;
@@ -49,6 +62,10 @@ export interface Store {
   conferences(entryId: number): Promise<MyConference[]>;
   question(questionId: string): Promise<{ question: PressQuestion; conference: PressConference } | null>;
   saveAnswer(questionId: string, answer: string): Promise<void>;
+  /** 'exists' — на этот тур конференция уже созвана (dedupe_key). */
+  callConference(c: NewConference): Promise<{ status: 'ok' | 'exists'; id: string }>;
+  /** Показать в ленте скрытую карточку конференции — с первым ответом. */
+  publishConferencePost(conferenceId: string): Promise<void>;
   saveBio(entryId: number, bio: string | null): Promise<void>;
   aiInsight(entryId: number, gw: number): Promise<string | null>;
   postsSince(entryId: number, sinceIso: string): Promise<number>;
@@ -102,6 +119,37 @@ function liveStore(sb: SupabaseClient): Store {
     },
     async saveAnswer(questionId, answer) {
       must(await sb.from('press_questions').update({ answer }).eq('id', questionId), 'press_questions');
+    },
+    async callConference(c) {
+      const id = randomUUID();
+      const res = await sb.from('press_conferences').insert({
+        id, season_id: c.seasonId, gw: c.gw, entry_id: c.entryId, reason: c.reason,
+        answer_deadline: c.deadline, dedupe_key: c.dedupeKey,
+      });
+      if (res.error?.code === '23505') {
+        const old = must(await sb.from('press_conferences').select('id').eq('dedupe_key', c.dedupeKey).maybeSingle(), 'press_conferences') as { id: string } | null;
+        return { status: 'exists', id: old?.id ?? '' };
+      }
+      must(res, 'press_conferences insert');
+      try {
+        must(await sb.from('press_questions').insert(c.questions.map((q, i) => ({
+          conference_id: id, position: i + 1, question: q.question, options: q.options,
+        }))), 'press_questions insert');
+        must(await sb.from('feed_posts').insert({
+          season_id: c.seasonId, gw: c.gw, kind: 'press_conference', entry_id: c.entryId, conference_id: id,
+          title: c.post.title, body: c.post.body, payload: c.post.payload,
+          dedupe_key: `post:${c.dedupeKey}`, is_hidden: true,
+        }), 'feed_posts insert');
+      } catch (err) {
+        // Без вопросов или карточки конференция бесполезна — откатываем, чтобы можно было созвать снова.
+        await sb.from('press_conferences').delete().eq('id', id);
+        throw err;
+      }
+      return { status: 'ok', id };
+    },
+    async publishConferencePost(conferenceId) {
+      must(await sb.from('feed_posts').update({ is_hidden: false, published_at: new Date().toISOString() })
+        .eq('conference_id', conferenceId).eq('kind', 'press_conference').eq('is_hidden', true), 'feed_posts publish');
     },
     async saveBio(entryId, bio) {
       must(await sb.from('managers').update({ bio }).eq('entry_id', entryId), 'managers');
@@ -199,11 +247,13 @@ type DemoState = {
   likes: Set<string>;
   votes: Map<string, Map<string, { choice: string; ip: string }>>; // post -> voter -> голос
   ledger: PointsEntry[]; // начисления за посты и ответы, сделанные в демо
+  pendingPosts: Map<string, FeedPost>; // карточки созванных конференций до первого ответа
 };
 const g = globalThis as typeof globalThis & { __fplCabinetDemo?: DemoState };
-const demo: DemoState = (g.__fplCabinetDemo ??= { guard: new Map(), likes: new Set(), votes: new Map(), ledger: [] });
+const demo: DemoState = (g.__fplCabinetDemo ??= { guard: new Map(), likes: new Set(), votes: new Map(), ledger: [], pendingPosts: new Map() });
 demo.votes ??= new Map(); // состояние могло остаться от прошлой версии (hot reload)
 demo.ledger ??= [];
+demo.pendingPosts ??= new Map();
 
 function demoAward(entryId: number, reason: PointsEntry['reason'], ref: string, points: number) {
   if (demo.ledger.some((l) => l.reason === reason && l.ref === ref && l.entry_id === entryId)) return;
@@ -256,6 +306,26 @@ function demoStore(): Store {
       const c = db().press_conferences.find((x) => x.id === q.conference_id);
       const all = db().press_questions.filter((x) => x.conference_id === q.conference_id);
       if (c && c.status === 'open' && all.every((x) => x.answer)) { c.status = 'answered'; c.answered_at = q.answered_at; }
+    },
+    async callConference(c) {
+      const old = db().press_conferences.find((x) => x.entry_id === c.entryId && x.gw === c.gw && x.reason === c.reason);
+      if (old) return { status: 'exists', id: old.id };
+      const id = randomUUID();
+      const now = new Date().toISOString();
+      db().press_conferences.push({ id, season_id: c.seasonId, gw: c.gw, entry_id: c.entryId, reason: c.reason,
+        status: 'open', answer_deadline: c.deadline, answered_at: null, created_at: now });
+      c.questions.forEach((q, i) => db().press_questions.push({ id: randomUUID(), conference_id: id, position: i + 1,
+        question: q.question, options: q.options, answer: null, answered_at: null }));
+      demo.pendingPosts.set(id, { id: randomUUID(), season_id: c.seasonId, gw: c.gw, kind: 'press_conference', league_slug: null,
+        entry_id: c.entryId, conference_id: id, title: c.post.title, body: c.post.body, payload: c.post.payload,
+        likes_count: 0, comments_count: 0, published_at: now });
+      return { status: 'ok', id };
+    },
+    async publishConferencePost(conferenceId) {
+      const post = demo.pendingPosts.get(conferenceId);
+      if (!post) return;
+      demo.pendingPosts.delete(conferenceId);
+      db().feed_posts.unshift({ ...post, published_at: new Date().toISOString() });
     },
     async saveBio(entryId, bio) {
       const m = db().managers.find((x) => x.entry_id === entryId);

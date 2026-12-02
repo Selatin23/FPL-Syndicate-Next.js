@@ -1,7 +1,9 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Suspense } from 'react';
-import { getLatestDerbies, getManagerPage, getManagers, getSiteContext } from '@/lib/data';
+import { getLatestDerbies, getManagerPage, getManagers, getPrematch, getSiteContext, type Prematch } from '@/lib/data';
+import { PREMATCH_REASON } from '@/lib/prematch';
+import type { Manager } from '@/lib/types';
 import { getCabinetUser, POST_CATEGORIES, type CabinetUser } from '@/lib/cabinet';
 import { cabinetMode, type MyConference, type MyPoints } from '@/lib/cabinet/store';
 import { POINTS, POSTS_PER_DAY, REASON_LABEL } from '@/lib/points';
@@ -11,7 +13,7 @@ import { chipInventory, managerSummary, playerLookup, squadAlerts, squadDiff } f
 import { fmtInt, plural, timeAgo, timeLeft } from '@/lib/format';
 import { Avatar } from '@/components/Avatar';
 import { BackHeader } from '@/components/Chrome';
-import { AnswerForm, BioForm, LoginForm, PostForm } from '@/components/cabinet/Forms';
+import { AnswerForm, BioForm, CallConferenceForm, LoginForm, PostForm } from '@/components/cabinet/Forms';
 import { logout } from './actions';
 
 export const metadata: Metadata = { title: 'Кабинет', robots: { index: false } };
@@ -59,8 +61,9 @@ async function Login({ demo }: { demo: boolean }) {
 async function Dashboard({ user, demo }: { user: CabinetUser; demo: boolean }) {
   const { store, manager } = user;
   const entryId = manager.entry_id;
-  const [ctx, page, conferences, points, derbies] = await Promise.all([
+  const [ctx, page, conferences, points, derbies, prematch] = await Promise.all([
     getSiteContext(), getManagerPage(entryId), store.conferences(entryId), store.points(entryId, 6), getLatestDerbies(),
+    getPrematch(entryId),
   ]);
   const currentGw = ctx.currentGw?.gw ?? null;
   const nextGw = ctx.nextGw?.gw ?? (currentGw !== null ? currentGw + 1 : null);
@@ -68,6 +71,12 @@ async function Dashboard({ user, demo }: { user: CabinetUser; demo: boolean }) {
   const now = Date.now();
   const open = conferences.filter((c) => isAnswerable(c, now));
   const past = conferences.filter((c) => !isAnswerable(c, now) && c.questions.some((q) => q.answer));
+  const prematchCalled = prematch
+    ? conferences.some((c) => c.conference.reason === PREMATCH_REASON && c.conference.gw === prematch.gw.gw)
+    : false;
+  const confLabel = ({ conference: c }: MyConference) => c.reason === PREMATCH_REASON
+    ? `перед GW${c.gw}${prematch && prematch.gw.gw === c.gw ? ` · матч против «${prematch.opponent.team_name}»` : ''}`
+    : `после GW${c.gw}`;
 
   return (
     <>
@@ -110,12 +119,16 @@ async function Dashboard({ user, demo }: { user: CabinetUser; demo: boolean }) {
 
         <section className="card card-pad" aria-labelledby="press-h">
           <h2 className="h" id="press-h">Пресс-конференция</h2>
-          {open.length === 0 && <p className="meta">Вопросов к вам сейчас нет. Пресс-служба зовёт героя тура и тех, у кого серия поражений.</p>}
-          {open.map(({ conference, questions }) => {
+          {prematch && !prematchCalled && <PrematchCall prematch={prematch} me={manager} now={now} />}
+          {open.length === 0 && !(prematch && !prematchCalled) && (
+            <p className="meta">Вопросов к вам сейчас нет. Пресс-служба зовёт героя тура и тех, у кого серия поражений, а перед матчем тура вы можете созвать журналистов сами.</p>
+          )}
+          {open.map((conf) => {
+            const { conference, questions } = conf;
             const left = timeLeft(conference.answer_deadline, now);
             return (
               <div key={conference.id} className="qa-list">
-                <div className="meta">после GW{conference.gw}{left ? ` · ${left}` : ''}</div>
+                <div className="meta">{confLabel(conf)}{left ? ` · ${left}` : ''}</div>
                 {questions.map((q) => (
                   <div key={q.id} className="qa">
                     <div className="bubble bubble-q">{q.question}</div>
@@ -153,6 +166,39 @@ async function Dashboard({ user, demo }: { user: CabinetUser; demo: boolean }) {
       </div>
     </>
   );
+}
+
+function PrematchCall({ prematch, me, now }: { prematch: Prematch; me: Manager; now: number }) {
+  const { gw, opponent, input } = prematch;
+  const left = timeLeft(gw.deadline_at, now);
+  const pos = (p: number | null) => (p ? `№${p} в лиге` : 'место —');
+  return (
+    <div className="prematch">
+      <div className="kicker">ПЕРЕД МАТЧЕМ · GW{gw.gw}</div>
+      <div className="versus">
+        <PrematchSide manager={me} line={pos(input.me.position)} />
+        <div className="score score-vs">VS</div>
+        <PrematchSide manager={opponent} line={pos(input.opp.position)} link />
+      </div>
+      <p className="meta">
+        Созовите журналистов перед матчем: три вопроса о сопернике, к каждому
+        два готовых ответа или свой. Ответы попадут в ленту, за каждый +{POINTS.pressAnswer} очка.
+        Созвать можно до дедлайна тура{left ? ` (${left})` : ''}.
+      </p>
+      <CallConferenceForm gw={gw.gw} />
+    </div>
+  );
+}
+
+function PrematchSide({ manager, line, link }: { manager: Manager; line: string; link?: boolean }) {
+  const body = (
+    <>
+      <Avatar manager={manager} size={48} />
+      <span className="side-team">{manager.team_name}</span>
+      <span className="meta">{line}</span>
+    </>
+  );
+  return link ? <Link href={`/managers/${manager.entry_id}`} className="side">{body}</Link> : <div className="side">{body}</div>;
 }
 
 function PointsCard({ points, now }: { points: MyPoints; now: number }) {

@@ -2,7 +2,8 @@
 
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { getSiteContext } from '@/lib/data';
+import { getPrematch, getSiteContext } from '@/lib/data';
+import { buildPrematchQuestions, PREMATCH_REASON, prematchDedupeKey } from '@/lib/prematch';
 import { endSession, sessionEntryId, startSession } from '@/lib/cabinet/session';
 import { getStore, PostsLimitError } from '@/lib/cabinet/store';
 import { almatyDayStart, POINTS, POSTS_PER_DAY } from '@/lib/points';
@@ -66,11 +67,47 @@ export async function answerQuestion(_prev: FormState, fd: FormData): Promise<Fo
   if (conference.status === 'expired' || deadlinePassed) return { error: 'Время на ответ вышло.' };
 
   const first = !found.question.answer;
+  // Созванная менеджером конференция появляется в ленте с первым ответом.
+  const firstInConference = first && conference.reason === PREMATCH_REASON
+    && !(await user.store.conferences(user.manager.entry_id))
+      .find((c) => c.conference.id === conference.id)?.questions.some((q) => q.answer);
   await user.store.saveAnswer(questionId, answer);
+  if (firstInConference) await user.store.publishConferencePost(conference.id);
   revalidatePath('/');
   revalidatePath(`/managers/${user.manager.entry_id}`);
   revalidatePath('/cabinet');
   return { ok: true, message: first ? `Ответ опубликован в ленте. +${POINTS.pressAnswer} очка.` : 'Ответ обновлён.' };
+}
+
+export async function callPrematchConference(_prev: FormState, _fd: FormData): Promise<FormState> {
+  const user = await getCabinetUser();
+  if (!user) return { error: 'Сессия закончилась, войдите заново.' };
+  const me = user.manager;
+  const match = await getPrematch(me.entry_id);
+  if (!match) return { error: 'Соперника на ближайший тур пока нет или дедлайн уже прошёл.' };
+
+  const { opponent, gw, input } = match;
+  const res = await user.store.callConference({
+    seasonId: match.seasonId,
+    gw: gw.gw,
+    entryId: me.entry_id,
+    reason: PREMATCH_REASON,
+    deadline: gw.deadline_at,
+    dedupeKey: prematchDedupeKey(match.seasonId, gw.gw, me.entry_id),
+    questions: buildPrematchQuestions(input),
+    post: {
+      title: `Перед GW${gw.gw}: ${me.team_name} — ${opponent.team_name}`,
+      body: `${me.manager_name} отвечает на вопросы перед матчем против «${opponent.team_name}».`,
+      payload: {
+        reason: PREMATCH_REASON, manager: me.manager_name, team: me.team_name,
+        a: { entry_id: me.entry_id, position: input.me.position },
+        b: { entry_id: opponent.entry_id, position: input.opp.position },
+      },
+    },
+  });
+  revalidatePath('/cabinet');
+  if (res.status === 'exists') return { error: `На GW${gw.gw} пресс-конференция уже созвана — ответы ниже.` };
+  return { ok: true, message: 'Журналисты собрались. Ответьте на вопросы — карточка появится в ленте с первым ответом.' };
 }
 
 export async function saveBio(_prev: FormState, fd: FormData): Promise<FormState> {

@@ -87,6 +87,31 @@ export function FeedCard({ item, now }: { item: FeedItem; now: number }) {
   // --- Пресс-конференция -------------------------------------------------
   if (post.kind === 'press_conference' && item.conference) {
     const hero = m(post.entry_id);
+    // Предматчевую конференцию созывает сам менеджер: сверху матч, ниже вопросы про соперника.
+    const opp = p.reason === 'prematch' ? previewSide(p.b) : null;
+    if (opp) {
+      const pos = (x: unknown) => { const v = previewSide(x)?.position; return v ? `№${v}` : ''; };
+      return (
+        <article className="card">
+          <div className="card-head">
+            <span className="av av-icon" style={{ background: 'var(--blue)' }}><MicIcon size={20} /></span>
+            <div className="card-head-text">
+              <div className="card-title">Пресс-конференция перед матчем</div>
+              <div className="meta">GW{post.gw} · {when}</div>
+            </div>
+          </div>
+          <div className="panel panel-tight">
+            <div className="versus">
+              <Side manager={hero} team={hero?.team_name ?? s(p.team)} sub={pos(p.a)} />
+              <div className="score score-vs">VS</div>
+              <Side manager={m(opp.entry_id)} team={m(opp.entry_id)?.team_name ?? ''} sub={pos(p.b)} />
+            </div>
+          </div>
+          <PressChat conf={item.conference} manager={hero} now={now} />
+          <Actions item={item} />
+        </article>
+      );
+    }
     const answered = item.conference.questions.some((q) => q.answer);
     return (
       <article className={`card${answered ? '' : ' card-dashed'}`}>
@@ -329,12 +354,12 @@ function Stat({ label, value }: { label: string; value: string }) {
   );
 }
 
-function Side({ manager, team }: { manager: Manager | undefined; team: string }) {
+function Side({ manager, team, sub }: { manager: Manager | undefined; team: string; sub?: string }) {
   const content = (
     <>
       {manager && <Avatar manager={manager} size={48} />}
       <span className="side-team">{team}</span>
-      {manager && <span className="meta">{shortName(manager.manager_name)}</span>}
+      {manager && <span className="meta">{shortName(manager.manager_name)}{sub ? ` · ${sub}` : ''}</span>}
     </>
   );
   return manager
