@@ -294,7 +294,7 @@ function build(now: number): Db {
     const { hoursAgo, ...rest } = p;
     posts.push({
       season_id: SEASON, league_slug: null, entry_id: null, conference_id: null, body: null,
-      likes_count: Math.floor(20 + r() * 120), comments_count: Math.floor(r() * 45),
+      likes_count: Math.floor(20 + r() * 120), comments_count: Math.floor(r() * 4),
       published_at: new Date(now - hoursAgo * HOUR).toISOString(), ...rest,
     });
   };
