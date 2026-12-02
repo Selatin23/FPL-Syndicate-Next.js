@@ -6,6 +6,8 @@ const nextConfig: NextConfig = {
   experimental: { serverActions: { bodySizeLimit: '2mb' } },
   // Cron и миграции лежат в том же репозитории, Next.js их не трогает.
   outputFileTracingExcludes: { '*': ['./cron/**', './supabase/**'] },
+  // Шрифты и лев для картинок-превью постов (app/p/[id]/opengraph-image.tsx).
+  outputFileTracingIncludes: { '/p/**': ['./assets/og/**'] },
   async headers() {
     return [
       {

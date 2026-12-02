@@ -336,6 +336,11 @@ function build(now: number): Db {
         body: `Вопросы для ${m(arman).manager_name} (${m(arman).team_name}).`, entry_id: arman, conference_id: 'mock-conf-13-best',
         payload: { reason: 'best_gw', manager: m(arman).manager_name, team: m(arman).team_name }, hoursAgo: 1,
       });
+      post({
+        id: 'mock-manager-post-13', gw, kind: 'manager_post', title: 'Пост менеджера', entry_id: danir,
+        body: 'Пять поражений подряд — это не кризис, это ребилд. Уайлдкард уже нажат, в GW14 соперникам лучше не расслабляться.',
+        payload: { category: 'Трансферы', author_name: m(danir).manager_name }, hoursAgo: 0.5,
+      });
     } else {
       const leader = entries.find((e) => e.league_slug === 'a-1' && e.league_position === 1)!;
       post({

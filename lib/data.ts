@@ -487,3 +487,26 @@ export async function getPrematch(entryId: number, now = Date.now()): Promise<Pr
     input: { gw: gw.gw, me: side(me, mine), opp: side(opponent, entries[0]), meetings },
   };
 }
+
+// ---------------------------------------------------------------------------
+// Один пост — страница /p/[id] и картинка-превью для мессенджеров
+// ---------------------------------------------------------------------------
+
+/** id поста: uuid из Supabase или «mock-…» в демо-данных. Остальное сразу 404. */
+const POST_ID = /^[A-Za-z0-9-]{1,80}$/;
+
+export const getPost = cache(async (id: string): Promise<FeedItem | null> => {
+  if (!POST_ID.test(id)) return null;
+  const ctx = await getSiteContext();
+  const src = await getSource();
+  let posts: FeedPost[];
+  try {
+    posts = await src.rows({ table: 'feed_posts', where: [['eq', 'id', id]], limit: 1 });
+  } catch {
+    // Не-uuid в Supabase даёт ошибку приведения типа — это просто «нет такого поста».
+    return null;
+  }
+  if (!posts.length) return null;
+  const [item] = await hydrate(posts, ctx.leagues);
+  return item;
+});
