@@ -404,9 +404,18 @@ def _sync(cfg, db: Supabase, errors: list[str]) -> dict:
             raise
         log.warning("Нет функции points_settle_predictions: миграция 20261201200000_points.sql не применена")
 
+    # Очки за прогнозы на чемпионов лиг: когда FPL закрыл 38-й тур (функция сама проверяет).
+    champions_settled = None
+    try:
+        champions_settled = db.rpc("points_settle_champions")
+    except SupabaseError as exc:
+        if "points_settle_champions" not in str(exc):
+            raise
+        log.warning("Нет функции points_settle_champions: миграция 20261202120000_champion_picks.sql не применена")
+
     return {"season": season_id, "current_gw": current, "last_checked_gw": last_checked,
             "teams_loaded": len(ids), "teams_in_roster": len(roster.entry_ids),
-            "predictions_settled": settled}
+            "predictions_settled": settled, "champions_settled": champions_settled}
 
 
 def _now() -> str:

@@ -433,6 +433,63 @@ export async function getLatestDerbies(): Promise<FeedItem[]> {
   return hydrate(posts.filter((p) => p.gw === gw), ctx.leagues);
 }
 
+export interface ChampionCandidate {
+  entry_id: number;
+  manager_name: string;
+  team_name: string;
+  initials: string | null;
+  badge_url: string | null;
+  position: number | null;
+  h2h_points: number;
+}
+
+export interface ForecastPage {
+  /** Тур, на который сейчас прогнозируют дерби (последний анонсированный), и его дерби. */
+  derbyGw: number | null;
+  derbies: FeedItem[];
+  /** Итог тура ещё не подведён FPL: прогноз в игре или ждёт начисления. */
+  derbiesLive: boolean;
+  leagues: { league: League; candidates: ChampionCandidate[] }[];
+  /** Дедлайн тура, до которого прогноз на чемпиона даёт полные очки. */
+  earlyDeadline: string | null;
+  /** Дедлайн тура, после которого приём прогнозов на чемпиона закрыт. */
+  closeDeadline: string | null;
+}
+
+/** Всё для вкладки «Прогноз»: дерби тура, участники лиг (кандидаты в чемпионы), дедлайны. */
+export async function getForecast(earlyGw: number, closeGw: number): Promise<ForecastPage> {
+  const ctx = await getSiteContext();
+  const empty: ForecastPage = { derbyGw: null, derbies: [], derbiesLive: false, leagues: [], earlyDeadline: null, closeDeadline: null };
+  if (!ctx.season) return empty;
+  const src = await getSource();
+  const [derbies, rows, gws] = await Promise.all([
+    getLatestDerbies(),
+    getManagers(),
+    src.rows({ table: 'gameweeks', where: [['eq', 'season_id', ctx.season.id], ['in', 'gw', [earlyGw, closeGw]]] }),
+  ]);
+  const derbyGw = derbies[0]?.post.gw ?? null;
+  const checked = ctx.currentGw?.data_checked && derbyGw !== null && ctx.currentGw.gw >= derbyGw;
+  const leagues = ctx.leagues.map((league) => ({
+    league,
+    candidates: rows
+      .filter((r) => r.entry.league_slug === league.slug)
+      .sort((a, b) => (a.entry.league_position ?? 999) - (b.entry.league_position ?? 999))
+      .map(({ manager, entry }) => ({
+        entry_id: manager.entry_id, manager_name: manager.manager_name, team_name: manager.team_name,
+        initials: manager.initials, badge_url: manager.badge_url ?? null,
+        position: entry.league_position, h2h_points: entry.h2h_points,
+      })),
+  })).filter((l) => l.candidates.length > 0);
+  return {
+    derbyGw,
+    derbies,
+    derbiesLive: !checked,
+    leagues,
+    earlyDeadline: gws.find((g) => g.gw === earlyGw)?.deadline_at ?? null,
+    closeDeadline: gws.find((g) => g.gw === closeGw)?.deadline_at ?? null,
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Предматчевая пресс-конференция (кабинет)
 // ---------------------------------------------------------------------------

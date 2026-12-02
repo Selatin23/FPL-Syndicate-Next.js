@@ -2,13 +2,14 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { HomeIcon, KeyIcon, ListIcon, TrophyIcon, UserIcon } from './Icons';
+import { HomeIcon, KeyIcon, ListIcon, TargetIcon, TrophyIcon } from './Icons';
 
 const ITEMS = [
   { href: '/', label: 'Лента', Icon: HomeIcon, match: (p: string) => p === '/' },
-  { href: '/leagues', label: 'Лиги', Icon: ListIcon, match: (p: string) => p.startsWith('/leagues') },
+  // Менеджеры живут внутри «Лиг»: профиль менеджера тоже подсвечивает эту вкладку
+  { href: '/leagues', label: 'Лиги', Icon: ListIcon, match: (p: string) => p.startsWith('/leagues') || p.startsWith('/managers') },
+  { href: '/forecast', label: 'Прогноз', Icon: TargetIcon, match: (p: string) => p.startsWith('/forecast') },
   { href: '/tournaments', label: 'Турниры', Icon: TrophyIcon, match: (p: string) => p.startsWith('/tournaments') },
-  { href: '/managers', label: 'Менеджеры', Icon: UserIcon, match: (p: string) => p.startsWith('/managers') },
   { href: '/cabinet', label: 'Кабинет', Icon: KeyIcon, match: (p: string) => p.startsWith('/cabinet') },
 ];
 

@@ -47,6 +47,13 @@ export interface PollState {
   mine: string | null;
 }
 
+/** Прогноз чемпиона лиги: голоса по участникам (entry_id → число) и мой выбор. */
+export interface ChampionState {
+  counts: Record<string, number>;
+  mine: string | null;
+}
+export type ChampionStatus = 'ok' | 'closed' | 'bad_choice' | 'not_found';
+
 export interface MyPoints {
   totals: PointsTotals | null;
   history: PointsEntry[];
@@ -81,6 +88,10 @@ export interface Store {
   /** Голос в опросе поста (дерби тура). voter: 'm:<entry_id>' или 'g:<hmac>'. */
   vote(postId: string, voter: string, choice: string, ipHash: string, ipLimit: number): Promise<PollState & { status: VoteStatus }>;
   polls(postIds: string[], voter: string | null): Promise<Record<string, PollState>>;
+  /** Прогноз чемпиона лиги. Только менеджер (entryId), проверки дедлайна и состава — в базе. */
+  championPick(seasonId: string, leagueSlug: string, entryId: number, pickEntryId: number): Promise<ChampionState & { status: ChampionStatus }>;
+  /** Итоги прогнозов на чемпиона по лигам сезона. null — таблицы ещё нет (миграция не применена). */
+  championCounts(seasonId: string, entryId: number | null): Promise<Record<string, ChampionState> | null>;
   /** Видимые комментарии поста, старые сверху. null — таблицы ещё нет (миграция не применена). */
   comments(postId: string, limit: number): Promise<PostComment[] | null>;
   addComment(postId: string, entryId: number, body: string): Promise<{ status: CommentStatus; comment?: PostComment }>;
@@ -236,6 +247,19 @@ function liveStore(sb: SupabaseClient): Store {
       }
       return out;
     },
+    async championPick(seasonId, leagueSlug, entryId, pickEntryId) {
+      const res = await sb.rpc('champion_pick', { p_season_id: seasonId, p_league_slug: leagueSlug, p_entry_id: entryId, p_pick_entry_id: pickEntryId });
+      const v = must(res, 'champion_pick') as { status: ChampionStatus; counts?: Record<string, number>; mine?: string | null };
+      return { status: v.status, counts: v.counts ?? {}, mine: v.mine ?? null };
+    },
+    async championCounts(seasonId, entryId) {
+      const res = await sb.rpc('champion_counts', { p_season_id: seasonId, p_entry_id: entryId });
+      if (res.error) {
+        console.warn('[champions] недоступны (миграция 20261202120000_champion_picks.sql не применена?):', res.error.message);
+        return null;
+      }
+      return championStates(res.data as { league_slug: string; pick_entry_id: number; votes: number; mine: boolean | null }[]);
+    },
     async comments(postId, limit) {
       if (!UUID.test(postId)) return [];
       const res = await sb.from('post_comments')
@@ -287,13 +311,15 @@ type DemoState = {
   ledger: PointsEntry[]; // начисления за посты и ответы, сделанные в демо
   pendingPosts: Map<string, FeedPost>; // карточки созванных конференций до первого ответа
   comments: Map<string, PostComment[]>; // post -> комментарии (демо-заготовки + написанные в демо)
+  champions: Map<string, Map<number, number>>; // лига -> прогнозист -> чемпион
 };
 const g = globalThis as typeof globalThis & { __fplCabinetDemo?: DemoState };
-const demo: DemoState = (g.__fplCabinetDemo ??= { guard: new Map(), likes: new Set(), votes: new Map(), ledger: [], pendingPosts: new Map(), comments: new Map() });
+const demo: DemoState = (g.__fplCabinetDemo ??= { guard: new Map(), likes: new Set(), votes: new Map(), ledger: [], pendingPosts: new Map(), comments: new Map(), champions: new Map() });
 demo.votes ??= new Map(); // состояние могло остаться от прошлой версии (hot reload)
 demo.ledger ??= [];
 demo.pendingPosts ??= new Map();
 demo.comments ??= new Map();
+demo.champions ??= new Map();
 
 const DEMO_COMMENTS = [
   'Красиво зашло, завидую 🔥', 'Капитан решил всё.', 'Посмотрим, что скажешь после следующего тура 😏',
@@ -324,6 +350,34 @@ function demoThread(post: FeedPost): PostComment[] {
 function demoAward(entryId: number, reason: PointsEntry['reason'], ref: string, points: number) {
   if (demo.ledger.some((l) => l.reason === reason && l.ref === ref && l.entry_id === entryId)) return;
   demo.ledger.unshift({ id: Date.now(), entry_id: entryId, season_id: null, gw: null, reason, ref, points, detail: {}, created_at: new Date().toISOString() });
+}
+
+function championStates(rows: { league_slug: string; pick_entry_id: number; votes: number; mine: boolean | null }[]): Record<string, ChampionState> {
+  const out: Record<string, ChampionState> = {};
+  for (const r of rows) {
+    const st = (out[r.league_slug] ??= { counts: {}, mine: null });
+    st.counts[String(r.pick_entry_id)] = r.votes;
+    if (r.mine) st.mine = String(r.pick_entry_id);
+  }
+  return out;
+}
+
+/** Демо: голоса «болельщиков» за чемпиона, чтобы распределение не было пустым. */
+function demoChampionSeed(): Map<string, Map<number, number>> {
+  const out = new Map<string, Map<number, number>>();
+  const entries = mockDb().season_entries;
+  const voters = entries.map((e) => e.entry_id);
+  for (const slug of new Set(entries.map((e) => e.league_slug))) {
+    const top = entries.filter((e) => e.league_slug === slug).sort((a, b) => (a.league_position ?? 99) - (b.league_position ?? 99)).slice(0, 4);
+    const picks = new Map<number, number>();
+    voters.forEach((v, i) => {
+      if ((v + slug.length) % 3 !== 0) return; // голосует примерно треть
+      const k = (v * 7 + i) % 10;
+      picks.set(v, top[k < 5 ? 0 : k < 8 ? 1 : k < 9 ? 2 : 3]?.entry_id ?? top[0].entry_id);
+    });
+    out.set(slug, picks);
+  }
+  return out;
 }
 
 function demoCounts(votes: Map<string, { choice: string }> | undefined): Record<string, number> {
@@ -450,6 +504,34 @@ function demoStore(): Store {
         const votes = demo.votes.get(id);
         return [id, { counts: demoCounts(votes), mine: (voter && votes?.get(voter)?.choice) || null }];
       }));
+    },
+    async championPick(seasonId, leagueSlug, entryId, pickEntryId) {
+      if (!demo.champions.size) demo.champions = demoChampionSeed();
+      const close = db().gameweeks.find((g) => g.gw === 20)?.deadline_at;
+      const entries = db().season_entries;
+      let status: ChampionStatus = 'ok';
+      if (close && Date.now() >= Date.parse(close)) status = 'closed';
+      else if (!entries.some((e) => e.entry_id === entryId)) status = 'not_found';
+      else if (!entries.some((e) => e.entry_id === pickEntryId && e.league_slug === leagueSlug)) status = 'bad_choice';
+      const picks = demo.champions.get(leagueSlug) ?? new Map<number, number>();
+      demo.champions.set(leagueSlug, picks);
+      if (status === 'ok') picks.set(entryId, pickEntryId);
+      const st = (await this.championCounts(seasonId, entryId))?.[leagueSlug] ?? { counts: {}, mine: null };
+      return { status, ...st };
+    },
+    async championCounts(_seasonId, entryId) {
+      if (!demo.champions.size) demo.champions = demoChampionSeed();
+      const rows = [...demo.champions].flatMap(([slug, picks]) => {
+        const byPick = new Map<number, { votes: number; mine: boolean }>();
+        for (const [voter, pick] of picks) {
+          const r = byPick.get(pick) ?? { votes: 0, mine: false };
+          r.votes += 1;
+          if (voter === entryId) r.mine = true;
+          byPick.set(pick, r);
+        }
+        return [...byPick].map(([pick, r]) => ({ league_slug: slug, pick_entry_id: pick, votes: r.votes, mine: r.mine }));
+      });
+      return championStates(rows);
     },
     async comments(postId, limit) {
       // Разные бандлы (страница, API, действия) собирают свои демо-базы: ветку берём из общей памяти.

@@ -205,7 +205,7 @@ export interface PostComment {
   author: Pick<Manager, 'entry_id' | 'manager_name' | 'initials' | 'badge_url' | 'team_name'> | null;
 }
 
-export type PointsReason = 'prediction' | 'press_answer' | 'manager_post' | 'spend' | 'adjust';
+export type PointsReason = 'prediction' | 'champion' | 'press_answer' | 'manager_post' | 'spend' | 'adjust';
 
 /** Строка журнала виртуальных очков (миграция 20261201200000_points.sql). */
 export interface PointsEntry {

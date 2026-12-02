@@ -1,6 +1,7 @@
 // Виртуальные очки синдиката. Только для интереса: их нельзя купить,
 // вывести или обменять на деньги и призы. Начисляет база (триггеры и
-// points_settle_predictions в миграции 20261201200000_points.sql), здесь —
+// points_settle_predictions в миграции 20261201200000_points.sql,
+// points_settle_champions в 20261202120000_champion_picks.sql), здесь —
 // те же числа для подписей на сайте.
 
 export const POINTS = {
@@ -12,7 +13,16 @@ export const POINTS = {
   pressAnswer: 2,
   /** Пост в ленте */
   post: 1,
+  /** Угадан чемпион лиги, прогноз последний раз изменён до дедлайна CHAMPION_EARLY_GW */
+  championEarly: 30,
+  /** Угадан чемпион лиги, прогноз изменён позже (до дедлайна CHAMPION_CLOSE_GW) */
+  championLate: 15,
 } as const;
+
+/** До дедлайна этого тура прогноз на чемпиона даёт полные очки. Дублирует points_settle_champions. */
+export const CHAMPION_EARLY_GW = 16;
+/** Приём прогнозов на чемпиона закрывается дедлайном этого тура. Дублирует champion_pick в базе. */
+export const CHAMPION_CLOSE_GW = 20;
 
 /** Лимит постов менеджера в день (сутки по Алматы). Дублирует проверку в базе. */
 export const POSTS_PER_DAY = 3;
@@ -29,6 +39,7 @@ export function almatyDayStart(now = new Date()): Date {
 
 export const REASON_LABEL: Record<string, string> = {
   prediction: 'Прогноз',
+  champion: 'Чемпион лиги',
   press_answer: 'Пресс-конференция',
   manager_post: 'Пост в ленте',
   spend: 'Покупка',

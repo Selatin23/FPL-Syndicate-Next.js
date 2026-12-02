@@ -40,7 +40,7 @@ export default async function ManagerPage({ params }: Props) {
 
   return (
     <>
-      <BackHeader title={manager.team_name} href={league ? `/leagues/${league.slug}` : '/managers'} />
+      <BackHeader title={manager.team_name} href={league ? `/leagues/${league.slug}` : '/leagues?tab=managers'} />
       <DemoBanner ctx={ctx} />
       <section className="profile-head">
         <div className="profile-top">

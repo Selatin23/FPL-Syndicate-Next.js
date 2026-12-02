@@ -165,3 +165,27 @@ def test_preview_picks_top_clash_and_polls():
     assert derby_label(4, 5, 10, 10) == "Равные по очкам"
     # Матчей тура нет — анонсов нет
     assert build_preview_feed(**{**kwargs, "gw": 7}) == []
+
+
+def test_preview_five_derbies_from_different_leagues():
+    from fpl_sync.compute import Standing
+    from fpl_sync.feed import DERBIES_PER_GW, build_preview_feed
+
+    slugs = [f"l{i}" for i in range(7)]
+    managers, matches, standings = {}, {}, {}
+    for k, slug in enumerate(slugs):
+        ids = [100 * k + i for i in range(1, 5)]
+        for e in ids:
+            managers[e] = ManagerInfo(f"M{e}", f"T{e}", slug)
+        standings[slug] = [Standing(e, h2h_points=12 - 3 * i, position=i + 1, form="W") for i, e in enumerate(ids)]
+        matches[slug] = [Match(6, ids[0], ids[1], None, None), Match(6, ids[2], ids[3], None, None)]
+    posts = build_preview_feed(
+        season_id="2026-27", gw=6, deadline="2026-12-05T11:00:00Z", managers=managers,
+        matches_by_league=matches, league_names={s: s.upper() for s in slugs},
+        league_tier={s: i + 1 for i, s in enumerate(slugs)}, standings=standings,
+        recent_points={}, published_at="2026-12-02T10:00:00Z")
+    derbies = [p for p in posts if p["kind"] == "derby"]
+    assert DERBIES_PER_GW == 5 and len(derbies) == 5
+    # По одному из лиги, от старших лиг к младшим; ключи уникальны
+    assert [d["league_slug"] for d in derbies] == slugs[:5]
+    assert len({d["dedupe_key"] for d in derbies}) == 5
