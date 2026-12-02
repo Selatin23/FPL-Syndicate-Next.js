@@ -31,6 +31,8 @@ export interface Manager {
   manager_name: string;
   team_name: string;
   initials: string | null;
+  /** Эмблема команды из FPL (club_badge_src), null — показываем инициалы. */
+  badge_url?: string | null;
   bio: string | null;
 }
 

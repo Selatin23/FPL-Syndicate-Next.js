@@ -11,6 +11,7 @@ export interface ManagerSearchRow {
   manager_name: string;
   team_name: string;
   initials: string | null;
+  badge_url?: string | null;
   league: string;
   rank: number | null;
   total: number;
