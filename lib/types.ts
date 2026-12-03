@@ -177,7 +177,8 @@ export type FeedKind =
   | 'announcement'
   | 'manager_post'
   | 'gw_preview'
-  | 'derby';
+  | 'derby'
+  | 'gw_live';
 
 export interface FeedPost {
   id: string;

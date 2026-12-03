@@ -69,7 +69,7 @@ export const FEED_FILTERS: { id: FeedFilter; label: string; kinds?: FeedKind[] }
   { id: 'all', label: 'Все' },
   { id: 'preview', label: 'Анонсы', kinds: ['gw_preview', 'derby'] },
   { id: 'community', label: 'Посты менеджеров', kinds: ['manager_post'] },
-  { id: 'results', label: 'Итоги тура', kinds: ['gw_summary', 'h2h_rout', 'league_leader'] },
+  { id: 'results', label: 'Итоги тура', kinds: ['gw_live', 'gw_summary', 'h2h_rout', 'league_leader'] },
   { id: 'press', label: 'Пресс-конференции', kinds: ['press_conference'] },
   { id: 'squid', label: 'Кальмар', kinds: ['squid_update', 'squid_winner'] },
 ];
@@ -103,9 +103,12 @@ async function hydrate(posts: FeedPost[], leagues: League[]): Promise<FeedItem[]
   for (const p of posts) {
     ids.push(p.entry_id, num(p.payload.winner), num(p.payload.loser), num(p.payload.leader), num(p.payload.previous_leader));
     if (Array.isArray(p.payload.alive_ids)) ids.push(...p.payload.alive_ids.map(num));
-    // Анонс тура и дерби: { a: { entry_id }, b: { entry_id } }, matches: [{ a, b }], in_form
-    const sides = [p.payload.a, p.payload.b, p.payload.in_form,
-      ...(Array.isArray(p.payload.matches) ? p.payload.matches.flatMap((m) => [m?.a, m?.b]) : [])];
+    // Анонс тура и дерби: { a: { entry_id }, b: { entry_id } }, matches: [{ a, b }], in_form;
+    // live-пост: top: [{ entry_id }], bottom, derbies: [{ a, b }]
+    const sides = [p.payload.a, p.payload.b, p.payload.in_form, p.payload.bottom,
+      ...(Array.isArray(p.payload.top) ? p.payload.top : []),
+      ...(Array.isArray(p.payload.matches) ? p.payload.matches.flatMap((m) => [m?.a, m?.b]) : []),
+      ...(Array.isArray(p.payload.derbies) ? p.payload.derbies.flatMap((m) => [m?.a, m?.b]) : [])];
     for (const x of sides) if (x && typeof x === 'object') ids.push(num((x as { entry_id?: unknown }).entry_id));
   }
   const confIds = posts.map((p) => p.conference_id).filter((x): x is string => !!x);

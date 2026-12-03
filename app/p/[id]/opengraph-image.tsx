@@ -17,7 +17,7 @@ export const revalidate = 300;
 
 const C = {
   bg: '#0D1015', card: '#161A21', card2: '#1E232C', line: '#262C36', text: '#EEF1F5', text2: '#C4CAD4',
-  muted: '#9AA3B2', accent: '#C8F53C', orange: '#FF9F5A', blue: '#9DB8FF', bubble: '#2A3318',
+  muted: '#9AA3B2', accent: '#C8F53C', orange: '#FF9F5A', blue: '#9DB8FF', bubble: '#2A3318', red: '#FF5A5F',
 };
 
 const asset = (f: string) => readFile(join(process.cwd(), 'assets/og', f));
@@ -160,6 +160,32 @@ function Body({ item, image }: { item: FeedItem; image: string | null }) {
               Кто победит? Голосуйте на сайте
             </div>
           </div>
+        </div>
+      );
+    }
+    case 'gw_live': {
+      const top = (Array.isArray(p.top) ? p.top : []).map((x) => x as Record<string, unknown>).slice(0, 3);
+      const live = s(p.status) === 'live';
+      return (
+        <div style={{ display: 'flex', flexDirection: 'column' }}>
+          <Kicker text={`GW${post.gw} · ${live ? 'live' : 'тур сыгран'} · ${s(p.fixtures_done)} из ${s(p.fixtures_total)} матчей`} color={live ? C.red : C.accent} />
+          <div style={{ display: 'flex', flexDirection: 'column', marginTop: 16 }}>
+            {top.map((x, i) => (
+              <div key={i} style={{
+                display: 'flex', alignItems: 'center', background: C.card, borderRadius: 18, padding: '12px 24px',
+                marginTop: i ? 10 : 0, fontSize: 30,
+              }}>
+                <div style={{ display: 'flex', width: 44, color: C.muted, fontFamily: 'Unbounded', fontSize: 24 }}>{String(i + 1)}</div>
+                <div style={{ display: 'flex', flex: 1 }}>{clip(s(x.team), 30)}</div>
+                <div style={{ display: 'flex', fontFamily: 'Unbounded', fontSize: 40, color: i ? C.text : C.accent }}>{s(x.points)}</div>
+              </div>
+            ))}
+          </div>
+          {p.avg != null && (
+            <div style={{ display: 'flex', marginTop: 18, fontSize: 26, color: C.muted }}>
+              <Fact label="Средний" value={fmtDec(p.avg as number)} />
+            </div>
+          )}
         </div>
       );
     }

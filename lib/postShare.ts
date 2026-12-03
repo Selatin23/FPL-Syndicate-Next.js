@@ -16,6 +16,7 @@ export const KIND_TAG: Record<string, string> = {
   manager_post: 'Пост менеджера',
   gw_preview: 'Анонс тура',
   derby: 'Дерби тура',
+  gw_live: 'Live тура',
 };
 
 export const n = (v: unknown) => (typeof v === 'number' ? v : Number(v));
@@ -102,6 +103,15 @@ export function shareText(item: FeedItem): { title: string; description: string 
           [s(p.label), league ? `Лига ${league}` : ''].filter(Boolean).join(' · ') + '.',
           'Кто победит? Голосуйте на сайте синдиката.',
         ),
+      };
+    }
+    case 'gw_live': {
+      const top = (Array.isArray(p.top) ? p.top : []).map((x) => x as Record<string, unknown>);
+      const lead = top[0];
+      const live = s(p.status) === 'live';
+      return {
+        title: `${live ? 'Live' : 'Тур сыгран'} GW${post.gw}${lead ? `: впереди ${s(lead.team)} — ${s(lead.points)}` : ''}`,
+        description: join(body, top.length > 1 ? `Дальше: ${top.slice(1).map((x) => `${s(x.team)} ${s(x.points)}`).join(', ')}.` : ''),
       };
     }
     case 'gw_preview': {

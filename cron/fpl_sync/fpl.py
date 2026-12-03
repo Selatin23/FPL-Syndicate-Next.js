@@ -102,3 +102,8 @@ def h2h_matches(league_id: int, max_pages: int = 50) -> list[dict]:
         if not data.get("has_next"):
             break
     return rows
+
+
+def fixtures(gw: int) -> list[dict]:
+    """Матчи АПЛ тура: kickoff_time, started, finished, finished_provisional."""
+    return get_json("fixtures/", {"event": gw})
