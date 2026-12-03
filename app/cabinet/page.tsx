@@ -14,6 +14,7 @@ import { Avatar } from '@/components/Avatar';
 import { BackHeader } from '@/components/Chrome';
 import { AnswerForm, BioForm, CallConferenceForm, LoginForm, PostForm } from '@/components/cabinet/Forms';
 import { logout } from './actions';
+import { PushCard } from '@/components/push/Push';
 
 export const metadata: Metadata = { title: 'Кабинет', robots: { index: false } };
 export const dynamic = 'force-dynamic';
@@ -131,6 +132,8 @@ async function Dashboard({ user, demo }: { user: CabinetUser; demo: boolean }) {
             <p className="meta past-note">Прошлые ответы — в <Link href={`/managers/${entryId}`}>профиле</Link>.</p>
           )}
         </section>
+
+        <PushCard />
 
         <section className="card card-pad" aria-labelledby="ai-h">
           <h2 className="h" id="ai-h">AI-разбор{nextGw ? ` на GW${nextGw}` : ''}</h2>

@@ -22,6 +22,10 @@ class Config:
     roster_csv_url: str | None = None
     fpl_max_workers: int = 8
     dry_run: bool = False
+    # Пуш-уведомления: приватный VAPID-ключ (пара к NEXT_PUBLIC_VAPID_PUBLIC_KEY на сайте).
+    # Пусто — уведомления не рассылаются.
+    vapid_private_key: str | None = None
+    vapid_subject: str = "https://fpl-syndicate.vercel.app"
 
 
 def _required(name: str) -> str:
@@ -47,4 +51,6 @@ def load_config() -> Config:
         roster_csv_url=os.environ.get("ROSTER_CSV_URL", "").strip() or None,
         fpl_max_workers=int(os.environ.get("FPL_MAX_WORKERS", "8")),
         dry_run=dry_run,
+        vapid_private_key=os.environ.get("VAPID_PRIVATE_KEY", "").strip() or None,
+        vapid_subject=os.environ.get("VAPID_SUBJECT", "").strip() or "https://fpl-syndicate.vercel.app",
     )

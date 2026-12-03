@@ -35,3 +35,15 @@ export const SearchIcon = (p: P) => <Svg {...p}><circle cx="11" cy="11" r="7" />
 export const CrownIcon = (p: P) => <Svg {...p}><path d="M4 18h16M5 15l-1-8 5 4 3-6 3 6 5-4-1 8z" /></Svg>;
 export const KeyIcon = (p: P) => <Svg {...p}><circle cx="8" cy="15" r="4" /><path d="M11 12l9-9M16 7l3 3M14 9l2 2" /></Svg>;
 export const TargetIcon = (p: P) => <Svg {...p}><circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="4" /><path d="M12 12l7-7M16 5h3v3" /></Svg>;
+export const BellIcon = (p: P & { filled?: boolean }) => {
+  const { filled, ...rest } = p;
+  return (
+    <Svg {...rest}>
+      <path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z" fill={filled ? 'currentColor' : 'none'} />
+      <path d="M10 20.5a2.2 2.2 0 0 0 4 0" />
+    </Svg>
+  );
+};
+export const IosShareIcon = (p: P) => (
+  <Svg {...p}><path d="M12 3v12M8 7l4-4 4 4M6 11H5v10h14V11h-1" /></Svg>
+);

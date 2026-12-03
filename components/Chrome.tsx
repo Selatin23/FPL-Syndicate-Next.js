@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import type { SiteContext } from '@/lib/data';
 import { BackIcon } from './Icons';
+import { PushBell } from './push/Push';
 
 /** Шапка ленты: логотип и статус текущего тура. */
 export function TopBar({ ctx }: { ctx: SiteContext }) {
@@ -13,10 +14,13 @@ export function TopBar({ ctx }: { ctx: SiteContext }) {
         <img src="/brand/logo-128.webp" alt="" width={36} height={36} className="brand-mark" />
         <span className="brand-name">Syndicate</span>
       </Link>
-      <span className="chip chip-muted" title={ctx.season?.label}>
-        <span className="dot" aria-hidden="true" />
-        {status}
-      </span>
+      <div className="topbar-end">
+        <span className="chip chip-muted" title={ctx.season?.label}>
+          <span className="dot" aria-hidden="true" />
+          {status}
+        </span>
+        <PushBell />
+      </div>
     </header>
   );
 }
