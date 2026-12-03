@@ -4,7 +4,7 @@
 
 ```
 FPL API ─┐
-         ├─► cron/ (GitHub Actions, раз в час) ──service_role──► Supabase ◄──anon, только SELECT── Next.js (публичные страницы)
+         ├─► cron/ (GitHub Actions, каждые 15 мин) ──service_role──► Supabase ◄──anon, только SELECT── Next.js (публичные страницы)
 data/    ┘                                                          ▲
 roster.csv (состав)                                                     │ service_role, только сервер Next.js
                                                    Кабинет /cabinet: вход по PIN, ответы, посты, лайки, bio
@@ -22,7 +22,7 @@ roster.csv (состав)                                                     �
 | `supabase/migrations/` | Схема БД и RLS. Идемпотентна: можно запускать повторно |
 | `cron/fpl_sync/` | Синхронизация FPL → Supabase: H2H, «Кальмар», еврокубки, лента |
 | `cron/tests/` | Тесты расчётов и полный прогон на фейковом API |
-| `.github/workflows/sync.yml` | Запуск синка раз в час + вручную |
+| `.github/workflows/sync.yml` | Синк каждые 15 минут: цепочка запусков по ~5,5 ч, schedule как страховка |
 | `docs/data-model.md` | Какие таблицы питают какие экраны макета |
 | `app/`, `components/`, `lib/` | Сайт на Next.js (App Router): лента, лиги, профили, турниры |
 | `lib/source.ts` | Выбор источника: Supabase (anon, только SELECT) или демо-данные |
@@ -53,7 +53,7 @@ npm run build      # production-сборка
 
 - Без переменных окружения сайт работает на **демо-данных** и показывает плашку «Демо-данные».
 - Чтобы подключить Supabase, заполни в `.env` (локально) или в настройках хостинга `NEXT_PUBLIC_SUPABASE_URL` и `NEXT_PUBLIC_SUPABASE_ANON_KEY`. Сайт переключится на базу сам, как только схема применена и cron записал текущий сезон. Если схема ещё не применена или сезон пуст — снова демо-данные.
-- Все запросы к Supabase идут с сервера Next.js, ответы кэшируются на 5 минут (cron обновляет данные раз в час).
+- Все запросы к Supabase идут с сервера Next.js, ответы кэшируются на 5 минут (cron обновляет данные каждые 15 минут).
 - Пишет только кабинет, и только с сервера: см. `docs/cabinet.md`.
 - Деплой: Vercel (Root Directory — корень репозитория), переменные — в Project Settings → Environment Variables.
 
