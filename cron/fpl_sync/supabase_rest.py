@@ -7,14 +7,17 @@ GitHub Actions / окружении сервера и никогда не поп
 from __future__ import annotations
 
 import logging
+import time
 from typing import Any
 
 import requests
 
 log = logging.getLogger(__name__)
 
-TIMEOUT = 30
+TIMEOUT = 60
 CHUNK = 500
+RETRIES = 4
+RETRY_STATUS = {408, 429, 500, 502, 503, 504, 520, 522, 524}
 
 
 class SupabaseError(RuntimeError):
@@ -32,6 +35,29 @@ class Supabase:
             "Authorization": f"Bearer {service_key}",
             "Content-Type": "application/json",
         })
+
+    def _request(self, method: str, url: str, **kwargs) -> requests.Response:
+        """Запрос с повторами на таймауты, сетевые ошибки и 5xx.
+
+        Supabase (особенно бесплатный тариф) иногда отвечает дольше таймаута —
+        03.12.2026 из-за одного такого ответа упал весь синк. Все наши записи
+        идемпотентны (upsert / patch по id), поэтому повторять безопасно.
+        """
+        kwargs.setdefault("timeout", TIMEOUT)
+        for attempt in range(RETRIES):
+            try:
+                resp = self._http.request(method, url, **kwargs)
+                if resp.status_code not in RETRY_STATUS or attempt == RETRIES - 1:
+                    return resp
+                reason = f"HTTP {resp.status_code}"
+            except (requests.ConnectionError, requests.Timeout) as exc:
+                if attempt == RETRIES - 1:
+                    raise
+                reason = type(exc).__name__
+            pause = 5 * 2 ** attempt
+            log.warning("Supabase %s %s: %s, повтор через %s с", method, url.rsplit("/", 1)[-1], reason, pause)
+            time.sleep(pause)
+        raise RuntimeError("unreachable")
 
     def _check(self, resp: requests.Response, what: str) -> None:
         if resp.ok:
@@ -52,7 +78,8 @@ class Supabase:
             return
         resolution = "ignore-duplicates" if ignore_duplicates else "merge-duplicates"
         for i in range(0, len(rows), CHUNK):
-            resp = self._http.post(
+            resp = self._request(
+                "POST",
                 f"{self.base}/{table}",
                 params={"on_conflict": on_conflict},
                 headers={"Prefer": f"resolution={resolution},return=minimal,missing=default"},
@@ -64,7 +91,8 @@ class Supabase:
     def insert_returning(self, table: str, row: dict) -> dict | None:
         if self.dry_run:
             return None
-        resp = self._http.post(
+        resp = self._request(
+            "POST",
             f"{self.base}/{table}",
             headers={"Prefer": "return=representation"},
             json=row,
@@ -77,7 +105,8 @@ class Supabase:
     def update(self, table: str, filters: dict[str, str], values: dict) -> None:
         if self.dry_run:
             return
-        resp = self._http.patch(
+        resp = self._request(
+            "PATCH",
             f"{self.base}/{table}",
             params=filters,
             headers={"Prefer": "return=minimal"},
@@ -91,7 +120,8 @@ class Supabase:
             raise ValueError("delete без фильтра запрещён")
         if self.dry_run:
             return
-        resp = self._http.delete(
+        resp = self._request(
+            "DELETE",
             f"{self.base}/{table}",
             params=filters,
             headers={"Prefer": "return=minimal"},
@@ -103,7 +133,7 @@ class Supabase:
         """Вызов SQL-функции (POST /rest/v1/rpc/<fn>)."""
         if self.dry_run:
             return None
-        resp = self._http.post(f"{self.base}/rpc/{fn}", json=args or {}, timeout=TIMEOUT)
+        resp = self._request("POST", f"{self.base}/rpc/{fn}", json=args or {}, timeout=TIMEOUT)
         self._check(resp, f"rpc {fn}")
         return resp.json() if resp.content else None
 
@@ -114,7 +144,8 @@ class Supabase:
         rows: list[dict[str, Any]] = []
         offset = 0
         while True:
-            resp = self._http.get(
+            resp = self._request(
+                "GET",
                 f"{self.base}/{table}",
                 params={**params, "limit": str(page_size), "offset": str(offset)},
                 timeout=TIMEOUT,

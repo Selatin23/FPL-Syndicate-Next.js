@@ -1,19 +1,26 @@
 name: Sync FPL → Supabase
 
+# Как это работает. GitHub сильно режет запуски по schedule: за 1–3 декабря
+# 2026 из ~60 ожидаемых часовых запусков пришло 2. Поэтому один запуск сам
+# гоняет синк каждые SYNC_EVERY_MIN минут примерно 5,5 часа, а в конце
+# запускает следующий такой же (workflow_dispatch от GITHUB_TOKEN это
+# разрешено). Получается непрерывная цепочка. schedule остаётся страховкой:
+# если цепочка оборвётся, ближайший пришедший по расписанию запуск её поднимет.
+# Остановить цепочку: отменить текущий запуск (Cancel) — следующий не создастся.
 on:
   schedule:
-    # Каждый час в :17 (UTC). GitHub может задерживать запуски на 5–15 минут.
     - cron: "17 * * * *"
   workflow_dispatch:
     inputs:
       dry_run:
-        description: "Только посчитать, ничего не писать"
+        description: "Только посчитать, ничего не писать (один прогон, без цепочки)"
         type: boolean
         default: false
 
-# Минимальные права токена: только чтение кода
+# Код только читаем; actions: write нужен, чтобы запустить следующее звено цепочки
 permissions:
   contents: read
+  actions: write
 
 # Не запускать два синка одновременно
 concurrency:
@@ -23,7 +30,7 @@ concurrency:
 jobs:
   sync:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 350
     # Секреты есть только в основном репозитории; в форках job не запускается
     if: github.repository == 'Selatin23/FPL-Syndicate-Next.js'
     environment: production
@@ -40,7 +47,8 @@ jobs:
           cache: pip
           cache-dependency-path: cron/requirements.txt
       - run: pip install -r requirements.txt
-      - name: Run sync
+      - name: Run sync (loop)
+        id: sync
         run: |
           # Пока секреты не заведены — тихо пропускаем, чтобы не сыпались ошибки раз в час
           if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_ROLE_KEY" ]; then
@@ -52,8 +60,44 @@ jobs:
             echo "::notice::Секреты не настроены (см. README), синк пропущен"
             exit 0
           fi
-          python -m fpl_sync
+          if [ "$DRY_RUN" = "1" ]; then
+            python -m fpl_sync
+            exit 0
+          fi
+          # Крутимся ~5,5 ч (лимит job — 6 ч). Упавший прогон не рвёт цикл:
+          # ошибка уйдёт в sync_runs, а через SYNC_EVERY_MIN минут будет новая попытка.
+          # Цепочку продолжаем, только если цикл реально стартовал (секреты на месте):
+          # иначе пустые запуски плодили бы друг друга
+          echo "chain=1" >> "$GITHUB_OUTPUT"
+          end=$(( $(date +%s) + LOOP_MINUTES * 60 ))
+          fails=0
+          while :; do
+            started=$(date +%s)
+            if timeout 15m python -m fpl_sync; then fails=0; else
+              fails=$((fails + 1))
+              echo "::warning::Прогон синка упал (подряд: $fails)"
+            fi
+            next=$(( started + SYNC_EVERY_MIN * 60 ))
+            [ "$next" -ge "$end" ] && break
+            now=$(date +%s)
+            [ "$next" -gt "$now" ] && sleep $(( next - now ))
+          done
+          if [ "$fails" -ge 3 ]; then
+            echo "::error::Последние $fails прогонов синка упали"
+            exit 1
+          fi
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
+          SYNC_EVERY_MIN: "15"
+          LOOP_MINUTES: "320"
+      - name: Start next link of the chain
+        # И после успеха, и после падения — но не после ручной отмены
+        if: (success() || failure()) && steps.sync.outputs.chain == '1'
+        working-directory: .
+        run: |
+          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/sync.yml/dispatches" -f ref="$GITHUB_REF_NAME"
+          echo "Следующий запуск синка поставлен в очередь"
+        env:
+          GH_TOKEN: ${{ github.token }}

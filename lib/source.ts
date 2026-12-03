@@ -26,7 +26,7 @@ export interface Source {
   rows<T extends TableName>(q: Query<T>): Promise<Tables[T][]>;
 }
 
-/** Сколько секунд Next.js кэширует ответы Supabase. Cron обновляет данные раз в час. */
+/** Сколько секунд Next.js кэширует ответы Supabase. Cron обновляет данные каждые 15 минут. */
 export const REVALIDATE_SECONDS = 300;
 
 function supabaseClient(): SupabaseClient | null {
