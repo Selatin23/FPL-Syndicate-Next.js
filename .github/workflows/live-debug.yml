@@ -1,0 +1,49 @@
+name: live-debug (временно)
+on:
+  push:
+    branches: [claude/live-debug]
+permissions:
+  contents: read
+jobs:
+  debug:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cron
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: |
+          DRY_RUN=1 python - <<'PY'
+          import json
+          from datetime import datetime, timezone
+          from fpl_sync import fpl, sync, feed
+          boot = fpl.bootstrap()
+          for e in boot["events"]:
+              if e.get("is_current") or e.get("is_next") or e.get("is_previous"):
+                  print("EVENT", e["id"], e["deadline_time"], "finished", e["finished"], "checked", e["data_checked"], "cur", e.get("is_current"))
+          cur = next(e["id"] for e in boot["events"] if e.get("is_current"))
+          fx = fpl.fixtures(cur)
+          print("FIXTURES", len(fx), type(fx).__name__)
+          for f in fx[:12]:
+              print("  ", f.get("kickoff_time"), f.get("started"), f.get("finished"), f.get("finished_provisional"))
+          print("PROGRESS", feed.fixture_progress(fx))
+          h = fpl.entry_history(11978)
+          print("HISTORY events", [x.get("event") for x in h.get("current", [])][-3:], h.get("current", [])[-1:])
+          orig = sync._live_post
+          def spy(*a, **k):
+              r = orig(*a, **k)
+              print("LIVE_POST", json.dumps(r, ensure_ascii=False)[:1500] if r else r)
+              return r
+          sync._live_post = spy
+          from fpl_sync.config import load_config
+          from fpl_sync.supabase_rest import Supabase
+          errors = []
+          print(sync._sync(load_config(), Supabase("", "", dry_run=True), errors))
+          print("ERRORS", errors[:10])
+          PY
