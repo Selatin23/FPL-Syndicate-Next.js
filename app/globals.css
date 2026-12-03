@@ -14,6 +14,7 @@
   --bubble-me: #2A3318;
   --orange: #FF9F5A;
   --blue: #9DB8FF;
+  --red: #FF5A5F;
   --gray-bar: #4A5260;
   --font-body: var(--font-inter), system-ui, sans-serif;
   --font-display: var(--font-unbounded), var(--font-inter), sans-serif;
@@ -528,3 +529,24 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 .forecast-link .list-main { flex: 1; }
 .forecast-link .h { margin: 0 0 2px; }
 .forecast-link .list-main > * { white-space: normal; }
+
+/* --- Live-пост идущего тура ------------------------------------------------- */
+.live-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.live-dot {
+  display: inline-block; width: 8px; height: 8px; border-radius: 4px; background: var(--red);
+  margin-right: 8px; vertical-align: 1px; animation: live-pulse 1.6s ease-in-out infinite;
+}
+@keyframes live-pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .live-dot { animation: none; } }
+.bar-live { height: 4px; margin-top: -6px; }
+.bar-live > div { background: var(--accent); }
+.live-top { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.live-row { display: flex; align-items: center; gap: 10px; color: var(--text); }
+.live-row:hover { color: var(--text); }
+.live-pos { width: 14px; flex: none; font: 600 13px var(--font-display); color: var(--muted); text-align: center; }
+.live-who { flex: 1; min-width: 0; }
+.live-who > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live-pts { font: 700 22px var(--font-display); font-variant-numeric: tabular-nums; }
+.live-top li:first-child .live-pts { color: var(--accent); }
+.live-score { font: 700 16px var(--font-display); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.live-lead { color: var(--accent); }

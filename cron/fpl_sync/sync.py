@@ -18,7 +18,10 @@ from .compute import (
 )
 from .config import load_config
 from .constants import LEAGUE_BY_NAME, LEAGUES, PRIZE_LEAGUE, TOTAL_GWS
-from .feed import ManagerInfo, build_gw_feed, build_preview_feed
+from .feed import (
+    DERBIES_PER_GW, LiveDerby, ManagerInfo, build_gw_feed, build_live_post, build_preview_feed,
+    fixture_progress, hot_matches, live_key,
+)
 from .roster import load_roster_source
 from .supabase_rest import Supabase, SupabaseError
 
@@ -391,6 +394,18 @@ def _sync(cfg, db: Supabase, errors: list[str]) -> dict:
             except Exception as exc:  # noqa: BLE001 — например, миграция с новыми видами постов ещё не применена
                 errors.append(f"анонсы GW{gw_next}: {exc}")
 
+    # --- Live-пост идущего тура -----------------------------------------------
+    # Один пост на тур: каждый синк обновляет очки, наверх ленты он поднимается
+    # после каждого доигранного игрового дня. Последнее обновление — когда FPL
+    # окончательно закрыл тур (data_checked), дальше пост не трогаем.
+    try:
+        live = _live_post(db, season_id, events, current, ids, points, managers,
+                          matches_by_league, standings_at)
+        if live:
+            db.upsert("feed_posts", [live], "dedupe_key")
+    except Exception as exc:  # noqa: BLE001 — например, миграция 20261203170000 ещё не применена
+        errors.append(f"live-пост GW{current}: {exc}")
+
     # Просроченные пресс-конференции без ответа
     db.update("press_conferences", {"status": "eq.open", "answer_deadline": f"lt.{_now()}"}, {"status": "expired"})
 
@@ -416,6 +431,49 @@ def _sync(cfg, db: Supabase, errors: list[str]) -> dict:
     return {"season": season_id, "current_gw": current, "last_checked_gw": last_checked,
             "teams_loaded": len(ids), "teams_in_roster": len(roster.entry_ids),
             "predictions_settled": settled, "champions_settled": champions_settled}
+
+
+def _live_post(db: Supabase, season_id: str, events: list[dict], current: int, ids: list[int],
+               points: dict[int, dict[int, int]], managers: dict[int, ManagerInfo],
+               matches_by_league: dict, standings_at) -> dict | None:
+    ev = next((e for e in events if e["id"] == current), None)
+    if not ev or not ev.get("deadline_time"):
+        return None
+    if datetime.fromisoformat(ev["deadline_time"].replace("Z", "+00:00")) > datetime.now(timezone.utc):
+        return None
+    key = live_key(season_id, current)
+    found = db.select("feed_posts", {"dedupe_key": f"eq.{key}", "select": "payload,published_at"})
+    previous = found[0] if found else None
+    if ev.get("data_checked") and (previous is None or (previous.get("payload") or {}).get("status") == "final"):
+        return None  # тур закрыт, а live-поста не было или он уже в финальном виде
+
+    progress = fixture_progress(fpl.fixtures(current))
+    league_names = {s: n for n, s, _ in LEAGUES}
+
+    # Дерби — те же, на которые голосовали в анонсе тура; если анонсов не было, считаем заново
+    derbies = []
+    for p in db.select("feed_posts", {"season_id": f"eq.{season_id}", "gw": f"eq.{current}", "kind": "eq.derby",
+                                      "select": "id,league_slug,payload", "order": "published_at.desc"}):
+        pl = p.get("payload") or {}
+        a, b = (pl.get("a") or {}).get("entry_id"), (pl.get("b") or {}).get("entry_id")
+        if a and b:
+            derbies.append(LiveDerby(p["league_slug"], pl.get("league") or league_names.get(p["league_slug"], ""),
+                                     pl.get("label") or "", int(a), int(b), p["id"]))
+    if not derbies:
+        tier = {s: LEAGUE_BY_NAME[n][2] for n, s, _ in LEAGUES}
+        for h in hot_matches(current, matches_by_league, standings_at(current - 1), tier):
+            if all(d.league_slug != h.slug for d in derbies):
+                derbies.append(LiveDerby(h.slug, league_names.get(h.slug, h.slug), h.label, h.match.a, h.match.b))
+            if len(derbies) == DERBIES_PER_GW:
+                break
+
+    row = build_live_post(
+        season_id=season_id, gw=current, managers=managers,
+        gw_points={e: points[e][current] for e in ids if current in points[e]},
+        derbies=derbies, progress=progress, previous=previous, now=_now(),
+        closed=bool(ev.get("data_checked")),
+    )
+    return row
 
 
 def _now() -> str:

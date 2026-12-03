@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from .compute import Match, SquidCycle, Standing, losing_streak
 
@@ -332,3 +332,129 @@ def build_preview_feed(
               "poll": {"options": POLL_OPTIONS, "closes_at": deadline}},
              league_slug=h.slug)
     return posts
+
+
+# ---------------------------------------------------------------------------
+# Live-пост идущего тура: один пост на тур, обновляется каждым синком
+# ---------------------------------------------------------------------------
+
+ALMATY = timezone(timedelta(hours=5))
+WEEKDAY_GEN = ["понедельника", "вторника", "среды", "четверга", "пятницы", "субботы", "воскресенья"]
+LIVE_TOP = 3
+LIVE_DERBIES = 5
+
+
+@dataclass
+class FixtureProgress:
+    total: int          # матчей АПЛ в туре (без перенесённых)
+    done: int           # доиграно (finished_provisional)
+    playing: int        # идут прямо сейчас
+    days_done: int      # игровых дней (по Алматы), в которых доиграны все матчи
+    last_day: str | None  # «после субботы» — последний доигранный игровой день
+
+
+def fixture_progress(fixtures: list[dict]) -> FixtureProgress:
+    """Сколько матчей тура сыграно и сколько игровых дней закрыто целиком."""
+    days: dict[str, list[bool]] = {}
+    total = done = playing = 0
+    for f in fixtures:
+        kickoff = f.get("kickoff_time")
+        if not kickoff:  # перенесён — в тур не входит
+            continue
+        is_done = bool(f.get("finished_provisional") or f.get("finished"))
+        total += 1
+        done += is_done
+        playing += bool(f.get("started")) and not is_done
+        day = datetime.fromisoformat(kickoff.replace("Z", "+00:00")).astimezone(ALMATY).date().isoformat()
+        days.setdefault(day, []).append(is_done)
+    closed = sorted(d for d, flags in days.items() if all(flags))
+    last = f"после {WEEKDAY_GEN[datetime.fromisoformat(closed[-1]).weekday()]}" if closed else None
+    return FixtureProgress(total, done, playing, len(closed), last)
+
+
+@dataclass
+class LiveDerby:
+    league_slug: str
+    league: str
+    label: str
+    a: int
+    b: int
+    post_id: str | None = None  # пост «Дерби тура» с голосованием, если он есть
+
+
+def build_live_post(
+    *,
+    season_id: str,
+    gw: int,
+    managers: dict[int, ManagerInfo],
+    gw_points: dict[int, int],        # текущие (live) очки тура, уже за вычетом штрафов
+    derbies: list[LiveDerby],
+    progress: FixtureProgress,
+    previous: dict | None,            # уже опубликованный live-пост этого тура (payload, published_at)
+    now: str,
+    closed: bool = False,             # FPL окончательно закрыл тур (data_checked)
+) -> dict | None:
+    """Один пост «Live GWn» на тур. Каждый синк обновляет цифры; наверх ленты пост
+    поднимается только когда закрылся очередной игровой день (или пост новый)."""
+    scored = {e: p for e, p in gw_points.items() if e in managers}
+    if not scored or progress.total == 0 or (progress.done == 0 and progress.playing == 0):
+        return None
+
+    ranked = sorted(scored, key=lambda e: (-scored[e], e))
+    bottom = min(scored, key=lambda e: (scored[e], e))
+    avg = round(sum(scored.values()) / len(scored), 1)
+    finished = progress.done == progress.total
+
+    def who(e: int) -> dict:
+        m = managers[e]
+        return {"entry_id": e, "team": m.team, "manager": m.name, "league": m.league, "points": scored[e]}
+
+    derby_rows = []
+    for d in derbies[:LIVE_DERBIES]:
+        if d.a not in scored or d.b not in scored:
+            continue
+        row = {"league_slug": d.league_slug, "league": d.league, "label": d.label,
+               "a": {"entry_id": d.a, "team": managers[d.a].team, "points": scored[d.a]},
+               "b": {"entry_id": d.b, "team": managers[d.b].team, "points": scored[d.b]}}
+        if d.post_id:
+            row["post_id"] = d.post_id
+        derby_rows.append(row)
+
+    leader = managers[ranked[0]]
+    matches = f"{progress.done} из {progress.total} {plural(progress.total, 'матча', 'матчей', 'матчей')} АПЛ"
+    if closed:
+        body = f"Тур закрыт. Лучший результат у {leader.team} — {scored[ranked[0]]}. Подробности — в итогах GW{gw}."
+    elif finished:
+        body = (f"Все матчи тура сыграны. Лучший результат у {leader.team} — {scored[ranked[0]]}. "
+                "Итоги подведём после финального подсчёта FPL.")
+    else:
+        head = progress.last_day.capitalize() if progress.last_day else "Тур в разгаре"
+        body = f"{head}: сыграно {matches}. Впереди {leader.team} — {scored[ranked[0]]}."
+
+    payload = {
+        "status": "final" if closed else "finished" if finished else "live",
+        "updated_at": now,
+        "fixtures_total": progress.total, "fixtures_done": progress.done,
+        "fixtures_playing": progress.playing, "days_done": progress.days_done,
+        "last_day": progress.last_day,
+        "avg": avg, "over_100": sum(1 for p in scored.values() if p >= 100),
+        "top": [who(e) for e in ranked[:LIVE_TOP]],
+        "bottom": who(bottom),
+        "derbies": derby_rows,
+    }
+    row = {
+        "season_id": season_id, "gw": gw, "kind": "gw_live", "league_slug": None,
+        "entry_id": ranked[0], "conference_id": None, "title": f"Live GW{gw}", "body": body,
+        "payload": payload, "dedupe_key": live_key(season_id, gw),
+    }
+    prev_payload = (previous or {}).get("payload") or {}
+    bump = (previous is None
+            or progress.days_done > int(prev_payload.get("days_done") or 0)
+            or (finished and not closed and prev_payload.get("status") == "live"))
+    if bump:
+        row["published_at"] = now
+    return row
+
+
+def live_key(season_id: str, gw: int) -> str:
+    return f"gw_live:{season_id}:{gw}"

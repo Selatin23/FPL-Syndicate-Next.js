@@ -36,6 +36,23 @@ function previewSide(v: unknown): PreviewSide | null {
 }
 
 const n = (v: unknown) => (typeof v === 'number' ? v : Number(v));
+
+/** Строка live-поста: { entry_id, team, manager?, league?, points }. */
+interface LiveRow {
+  entry_id: number;
+  team: string;
+  manager: string;
+  league: string;
+  points: number;
+}
+
+function liveRow(v: unknown): LiveRow | null {
+  if (!v || typeof v !== 'object') return null;
+  const o = v as Record<string, unknown>;
+  const id = Number(o.entry_id);
+  if (!Number.isFinite(id)) return null;
+  return { entry_id: id, team: s(o.team), manager: s(o.manager), league: s(o.league), points: Number(o.points) || 0 };
+}
 const s = (v: unknown) => (v == null ? '' : String(v));
 
 export function FeedCard({ item, now }: { item: FeedItem; now: number }) {
@@ -197,6 +214,84 @@ export function FeedCard({ item, now }: { item: FeedItem; now: number }) {
         </article>
       );
     }
+  }
+
+  // --- Live идущего тура: один пост на тур, cron обновляет его каждые 15 минут ----
+  if (post.kind === 'gw_live') {
+    const status = s(p.status) || 'live';
+    const live = status === 'live';
+    const top = (Array.isArray(p.top) ? p.top : []).map(liveRow).filter((x): x is LiveRow => !!x);
+    const bottom = liveRow(p.bottom);
+    const derbies = (Array.isArray(p.derbies) ? p.derbies : []).map((x) => x as Record<string, unknown>);
+    const done = n(p.fixtures_done) || 0, total = n(p.fixtures_total) || 0, playing = n(p.fixtures_playing) || 0;
+    const updated = s(p.updated_at) || post.published_at;
+    const label = live ? 'LIVE' : status === 'final' ? 'ТУР ЗАВЕРШЁН' : 'ВСЕ МАТЧИ СЫГРАНЫ';
+    return (
+      <article className="card">
+        <SyndicateHead title="Синдикат" sub={`${live ? 'live' : 'автопост'} · обновлено ${timeAgo(updated, now)}`} />
+        <div className="panel">
+          <div className="live-head">
+            <div className="kicker">
+              {live && <span className="live-dot" aria-hidden />}GW{post.gw} · {label}
+            </div>
+            {total > 0 && (
+              <span className="meta">
+                {done} из {total} {plural(total, 'матча', 'матчей', 'матчей')}{playing > 0 ? ` · ${playing} идёт` : ''}
+              </span>
+            )}
+          </div>
+          {total > 0 && <div className="bar bar-live" aria-hidden><div style={{ width: `${Math.round((done / total) * 100)}%` }} /></div>}
+          {top.length > 0 && (
+            <ol className="live-top" aria-label="Лидеры тура">
+              {top.map((x, i) => {
+                const mg = m(x.entry_id);
+                return (
+                  <li key={x.entry_id}>
+                    <Link href={`/managers/${x.entry_id}`} className="live-row">
+                      <span className="live-pos">{i + 1}</span>
+                      {mg && <Avatar manager={mg} size={36} ring={i === 0} />}
+                      <span className="live-who">
+                        <span className="person-name">{x.team}</span>
+                        <span className="meta">{x.manager}{x.league ? ` · ${leagueDisplayName(x.league)}` : ''}</span>
+                      </span>
+                      <span className="live-pts">{fmtInt(x.points)}</span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+          <div className="stats3">
+            <Stat label="Средний" value={p.avg != null ? fmtDec(p.avg as number) : '—'} />
+            <Stat label="Худший" value={bottom ? fmtInt(bottom.points) : '—'} />
+            <Stat label="100+" value={fmtInt(n(p.over_100) || 0)} />
+          </div>
+          {derbies.length > 0 && (
+            <div className="hot" aria-label="Дерби тура">
+              <div className="kicker kicker-orange">ДЕРБИ ТУРА · {live ? 'СЧЁТ СЕЙЧАС' : 'СЧЁТ'}</div>
+              {derbies.map((d, i) => {
+                const a = liveRow(d.a), b = liveRow(d.b);
+                if (!a || !b) return null;
+                const lead = a.points === b.points ? '' : a.points > b.points ? 'a' : 'b';
+                const row = (
+                  <>
+                    <span className="hot-label">{s(d.label)} · {leagueDisplayName(s(d.league))}</span>
+                    <span className={`hot-team${lead === 'a' ? ' live-lead' : ''}`}>{a.team}</span>
+                    <span className="live-score">{a.points}<span className="score-sep">:</span>{b.points}</span>
+                    <span className={`hot-team hot-team-b${lead === 'b' ? ' live-lead' : ''}`}>{b.team}</span>
+                  </>
+                );
+                return d.post_id
+                  ? <Link key={i} href={`/p/${s(d.post_id)}`} className="hot-row plain-link">{row}</Link>
+                  : <div key={i} className="hot-row">{row}</div>;
+              })}
+            </div>
+          )}
+        </div>
+        {post.body && <p className="card-body">{post.body}</p>}
+        <Actions item={item} />
+      </article>
+    );
   }
 
   // --- Итоги тура --------------------------------------------------------

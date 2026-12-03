@@ -15,6 +15,8 @@ import { initialsOf, plural } from './format';
 const SEASON = '2026-27';
 const CURRENT_GW = 13;
 const PER_LEAGUE = 20;
+/** Статус live-поста в демо: тур в демо-данных уже закрыт. */
+const MOCK_LIVE_STATUS: string = 'final';
 const HOUR = 3_600_000;
 
 const LEAGUES: [string, string, string][] = [
@@ -320,6 +322,29 @@ function build(now: number): Db {
     });
 
     if (gw === CURRENT_GW) {
+      // Live-пост тура (как build_live_post в cron): после закрытия тура остаётся в ленте в финальном виде
+      const ranked = [...gwPts].sort((x, y) => y[1] - x[1] || x[0] - y[0]);
+      const bottom = ranked[ranked.length - 1];
+      const who = ([id, points]: readonly [number, number]) => ({
+        entry_id: id, team: m(id).team_name, manager: m(id).manager_name, league: leagueName(leagueOf.get(id)!), points,
+      });
+      const ptsOf = new Map(gwPts);
+      const liveDerbies = gwMatches.filter((x, i) => gwMatches.findIndex((y) => y.league_slug === x.league_slug) === i).slice(0, 5)
+        .map((x) => ({
+          league_slug: x.league_slug, league: leagueName(x.league_slug), label: 'Матч тура',
+          a: { entry_id: x.entry_1, team: m(x.entry_1).team_name, points: ptsOf.get(x.entry_1)! },
+          b: { entry_id: x.entry_2, team: m(x.entry_2).team_name, points: ptsOf.get(x.entry_2)! },
+        }));
+      post({
+        id: `mock-live-${gw}`, gw, kind: 'gw_live', title: `Live GW${gw}`, entry_id: ranked[0][0],
+        body: `Тур закрыт. Лучший результат у ${m(ranked[0][0]).team_name} — ${ranked[0][1]}. Подробности — в итогах GW${gw}.`,
+        payload: {
+          status: MOCK_LIVE_STATUS, updated_at: new Date(now - 2.5 * HOUR).toISOString(),
+          fixtures_total: 10, fixtures_done: 10, fixtures_playing: 0, days_done: 3, last_day: 'после понедельника',
+          avg, over_100: over100, top: ranked.slice(0, 3).map(who), bottom: who(bottom), derbies: liveDerbies,
+        },
+        hoursAgo: 14,
+      });
       post({
         id: 'mock-squid-13', gw, kind: 'squid_update', title: 'Игра в кальмара',
         body: `В GW${gw} выбыли 9: набрали меньше среднего среди живых (61.2).`,
