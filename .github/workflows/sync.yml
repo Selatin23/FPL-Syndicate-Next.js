@@ -73,6 +73,13 @@ jobs:
           fails=0
           while :; do
             started=$(date +%s)
+            # Звено живёт ~5,5 ч: перед каждым прогоном берём свежий код ветки,
+            # чтобы смерженные изменения синка заработали сразу, а не со следующего звена.
+            if git -C .. fetch -q --depth=1 origin "$GITHUB_REF_NAME" && git -C .. reset -q --hard FETCH_HEAD; then
+              pip install -q -r requirements.txt || echo "::warning::pip install после обновления кода упал"
+            else
+              echo "::warning::Не удалось обновить код, прогон на прежней версии"
+            fi
             if timeout 15m python -m fpl_sync; then fails=0; else
               fails=$((fails + 1))
               echo "::warning::Прогон синка упал (подряд: $fails)"
