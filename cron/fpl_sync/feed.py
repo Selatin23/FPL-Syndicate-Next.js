@@ -338,7 +338,6 @@ def build_preview_feed(
 # Live-пост идущего тура: один пост на тур, обновляется каждым синком
 # ---------------------------------------------------------------------------
 
-ALMATY = timezone(timedelta(hours=5))
 WEEKDAY_GEN = ["понедельника", "вторника", "среды", "четверга", "пятницы", "субботы", "воскресенья"]
 LIVE_TOP = 3
 LIVE_DERBIES = 5
@@ -349,7 +348,7 @@ class FixtureProgress:
     total: int          # матчей АПЛ в туре (без перенесённых)
     done: int           # доиграно (finished_provisional)
     playing: int        # идут прямо сейчас
-    days_done: int      # игровых дней (по Алматы), в которых доиграны все матчи
+    days_done: int      # игровых дней (по UTC, как в АПЛ), в которых доиграны все матчи
     last_day: str | None  # «после субботы» — последний доигранный игровой день
 
 
@@ -365,7 +364,9 @@ def fixture_progress(fixtures: list[dict]) -> FixtureProgress:
         total += 1
         done += is_done
         playing += bool(f.get("started")) and not is_done
-        day = datetime.fromisoformat(kickoff.replace("Z", "+00:00")).astimezone(ALMATY).date().isoformat()
+        # Игровой день — по UTC: вечерний матч АПЛ в 20:15 UTC по Алматы уже следующие сутки,
+        # но это всё ещё «среда», а не «четверг».
+        day = datetime.fromisoformat(kickoff.replace("Z", "+00:00")).astimezone(timezone.utc).date().isoformat()
         days.setdefault(day, []).append(is_done)
     closed = sorted(d for d, flags in days.items() if all(flags))
     last = f"после {WEEKDAY_GEN[datetime.fromisoformat(closed[-1]).weekday()]}" if closed else None

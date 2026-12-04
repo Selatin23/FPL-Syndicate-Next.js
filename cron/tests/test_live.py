@@ -3,7 +3,7 @@
 from fpl_sync import fpl, sync
 from fpl_sync.feed import LiveDerby, ManagerInfo, build_live_post, fixture_progress
 
-# Тур: пятница (1 матч), суббота (2), воскресенье (1). Время — UTC, дни считаем по Алматы (UTC+5).
+# Тур: пятница (1 матч), суббота (2), воскресенье (1). Игровые дни считаем по UTC, как в АПЛ.
 FIXTURES = [
     {"kickoff_time": "2026-12-04T20:00:00Z", "started": True, "finished_provisional": True},
     {"kickoff_time": "2026-12-05T12:30:00Z", "started": True, "finished_provisional": True},
@@ -16,15 +16,19 @@ MANAGERS = {e: ManagerInfo(f"Имя {e}", f"Team {e}", "A-1") for e in (1, 2, 3,
 POINTS = {1: 40, 2: 71, 3: 55, 4: 12, 5: 71}
 
 
-def test_fixture_progress_days_by_almaty():
+def test_fixture_progress_matchdays():
     p = fixture_progress(FIXTURES)
     assert (p.total, p.done, p.playing) == (4, 2, 1)
-    # Матч 04.12 в 20:00 UTC — это 05.12 01:00 по Алматы, суббота ещё не доиграна
-    assert p.days_done == 0 and p.last_day is None
+    # Матч 04.12 в 20:00 UTC (по Алматы уже 05.12) — всё равно пятница
+    assert p.days_done == 1 and p.last_day == "после пятницы"
+
+    # Среда в 20:15 UTC — «после среды», а не «после четверга»
+    p = fixture_progress([{"kickoff_time": "2026-12-02T20:15:00Z", "started": True, "finished_provisional": True}])
+    assert p.last_day == "после среды"
 
     done_sat = [dict(f, finished_provisional=True) for f in FIXTURES[:3]] + FIXTURES[3:]
     p = fixture_progress(done_sat)
-    assert p.days_done == 1 and p.last_day == "после субботы"
+    assert p.days_done == 2 and p.last_day == "после субботы"
 
 
 def _build(progress, previous=None, closed=False):
@@ -46,13 +50,13 @@ def test_live_post_payload():
     assert p["derbies"] == [{"league_slug": "a-1", "league": "A-1", "label": "Битва за первое место",
                              "a": {"entry_id": 1, "team": "Team 1", "points": 40},
                              "b": {"entry_id": 2, "team": "Team 2", "points": 71}, "post_id": "post-1"}]
-    assert row["body"] == "Тур в разгаре: сыграно 2 из 4 матчей АПЛ. Впереди Team 2 — 71."
+    assert row["body"] == "После пятницы: сыграно 2 из 4 матчей АПЛ. Впереди Team 2 — 71."
     assert row["published_at"]  # новый пост — сразу наверх
 
 
 def test_live_post_bumps_only_after_new_matchday():
     progress = fixture_progress(FIXTURES)
-    prev = {"payload": {"days_done": 0, "status": "live"}}
+    prev = {"payload": {"days_done": 1, "status": "live"}}
     assert "published_at" not in _build(progress, prev)  # просто обновили цифры
 
     sat = fixture_progress([dict(f, finished_provisional=True) for f in FIXTURES[:3]] + FIXTURES[3:])
