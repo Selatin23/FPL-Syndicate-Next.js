@@ -550,3 +550,33 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 .live-top li:first-child .live-pts { color: var(--accent); }
 .live-score { font: 700 16px var(--font-display); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .live-lead { color: var(--accent); }
+
+/* --- Пуш-уведомления ------------------------------------------------------ */
+.topbar-end { display: flex; align-items: center; gap: 2px; margin-right: -8px; }
+.push-bell { position: relative; }
+.push-bell .icon-btn { color: var(--text-2); background: none; border: 0; cursor: pointer; }
+.push-bell .icon-btn.push-on { color: var(--accent); }
+.push-pop {
+  position: absolute; right: 0; top: 48px; z-index: 20; width: min(320px, calc(100vw - 24px));
+  background: var(--card-2); border: 1px solid var(--line-2); border-radius: 16px; padding: 14px;
+  display: flex; flex-direction: column; gap: 10px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+.push-title { font-weight: 700; font-size: 15px; }
+.push-text { margin: 0; font-size: 13px; line-height: 1.45; color: var(--text-2); }
+.push-muted { color: var(--muted); }
+.push-steps { margin: 0; padding-left: 20px; font-size: 13px; line-height: 1.5; color: var(--text-2); display: flex; flex-direction: column; gap: 4px; }
+.push-inline-icon { vertical-align: -3px; color: var(--blue); }
+.push-banner {
+  margin: 4px 12px 12px; padding: 14px; border-radius: 16px; background: var(--accent-soft);
+  border: 1px solid rgba(200, 245, 60, 0.25); display: flex; flex-direction: column; gap: 10px;
+}
+.push-banner-head { display: flex; align-items: center; gap: 10px; }
+.push-banner-head .push-title { flex: 1; }
+.push-banner-icon { width: 32px; height: 32px; border-radius: 50%; background: var(--accent); color: var(--bg); display: flex; align-items: center; justify-content: center; flex: none; }
+.push-close { width: 32px; height: 32px; border: 0; background: none; color: var(--muted); font-size: 22px; line-height: 1; cursor: pointer; flex: none; }
+.push-card .buttons:empty { display: none; }
+.push-pop .buttons:empty { display: none; }
+.push-card { display: flex; flex-direction: column; gap: 10px; }
+.push-card .h { margin: 0; }
+.push-pop .btn-secondary, .push-pop .btn-secondary:hover { background: var(--line); }
+@media (max-width: 374px) { .topbar .chip { padding-left: 10px; padding-right: 10px; } .brand-name { font-size: 16px; } }

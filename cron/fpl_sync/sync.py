@@ -22,6 +22,7 @@ from .feed import (
     DERBIES_PER_GW, LiveDerby, ManagerInfo, build_gw_feed, build_live_post, build_preview_feed,
     fixture_progress, hot_matches, live_key,
 )
+from .push import notify as push_notify
 from .roster import load_roster_source
 from .supabase_rest import Supabase, SupabaseError
 
@@ -428,7 +429,15 @@ def _sync(cfg, db: Supabase, errors: list[str]) -> dict:
             raise
         log.warning("Нет функции points_settle_champions: миграция 20261202120000_champion_picks.sql не применена")
 
-    return {"season": season_id, "current_gw": current, "last_checked_gw": last_checked,
+    # Пуш-уведомления о новом в ленте. Сбой рассылки не роняет синк.
+    pushed: dict = {}
+    try:
+        pushed = push_notify(db, cfg.vapid_private_key, cfg.vapid_subject)
+    except Exception as exc:  # noqa: BLE001
+        log.exception("Пуш-уведомления упали")
+        errors.append(f"push: {type(exc).__name__}: {exc}")
+
+    return {**pushed, "season": season_id, "current_gw": current, "last_checked_gw": last_checked,
             "teams_loaded": len(ids), "teams_in_roster": len(roster.entry_ids),
             "predictions_settled": settled, "champions_settled": champions_settled}
 

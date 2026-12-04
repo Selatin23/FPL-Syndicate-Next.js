@@ -4,6 +4,7 @@ import { DemoBanner, EmptyState, TopBar } from '@/components/Chrome';
 import { LeagueStories } from '@/components/LeagueStories';
 import { FeedCard } from '@/components/FeedCard';
 import { LegacyPostLink } from '@/components/LegacyPostLink';
+import { PushBanner } from '@/components/push/Push';
 
 export const revalidate = 300;
 
@@ -18,6 +19,7 @@ export default async function FeedPage({ searchParams }: { searchParams: Promise
       <TopBar ctx={ctx} />
       <DemoBanner ctx={ctx} />
       <LeagueStories leagues={ctx.leagues} />
+      <PushBanner />
       <div className="chips" role="list" aria-label="Фильтр ленты">
         {FEED_FILTERS.map((f) => (
           <Link key={f.id} role="listitem" href={f.id === 'all' ? '/' : `/?filter=${f.id}`} scroll={false}
