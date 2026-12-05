@@ -26,6 +26,11 @@ class Config:
     # Пусто — уведомления не рассылаются.
     vapid_private_key: str | None = None
     vapid_subject: str = "https://fpl-syndicate.vercel.app"
+    # Telegram-канал: токен бота от @BotFather и @username или числовой id канала.
+    # Пусто — посты в Telegram не дублируются.
+    telegram_bot_token: str | None = None
+    telegram_chat_id: str | None = None
+    site_url: str = "https://fpl-syndicate.vercel.app"
 
 
 def _required(name: str) -> str:
@@ -53,4 +58,7 @@ def load_config() -> Config:
         dry_run=dry_run,
         vapid_private_key=os.environ.get("VAPID_PRIVATE_KEY", "").strip() or None,
         vapid_subject=os.environ.get("VAPID_SUBJECT", "").strip() or "https://fpl-syndicate.vercel.app",
+        telegram_bot_token=os.environ.get("TELEGRAM_BOT_TOKEN", "").strip() or None,
+        telegram_chat_id=os.environ.get("TELEGRAM_CHAT_ID", "").strip() or None,
+        site_url=(os.environ.get("SITE_URL", "").strip() or "https://fpl-syndicate.vercel.app").rstrip("/"),
     )

@@ -23,6 +23,7 @@ from .feed import (
     fixture_progress, hot_matches, live_key,
 )
 from .push import notify as push_notify
+from .telegram import publish as telegram_publish
 from .roster import load_roster_source
 from .supabase_rest import Supabase, SupabaseError
 
@@ -437,7 +438,15 @@ def _sync(cfg, db: Supabase, errors: list[str]) -> dict:
         log.exception("Пуш-уведомления упали")
         errors.append(f"push: {type(exc).__name__}: {exc}")
 
-    return {**pushed, "season": season_id, "current_gw": current, "last_checked_gw": last_checked,
+    # Дублирование ленты в Telegram-канал. Сбой не роняет синк.
+    telegram: dict = {}
+    try:
+        telegram = telegram_publish(db, cfg.telegram_bot_token, cfg.telegram_chat_id, cfg.site_url)
+    except Exception as exc:  # noqa: BLE001
+        log.exception("Telegram упал")
+        errors.append(f"telegram: {type(exc).__name__}: {exc}")
+
+    return {**pushed, **telegram, "season": season_id, "current_gw": current, "last_checked_gw": last_checked,
             "teams_loaded": len(ids), "teams_in_roster": len(roster.entry_ids),
             "predictions_settled": settled, "champions_settled": champions_settled}
 
