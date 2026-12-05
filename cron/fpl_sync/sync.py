@@ -117,6 +117,13 @@ def _sync(cfg, db: Supabase, errors: list[str]) -> dict:
                 continue
             points[e][gw] = (h.get("points") or 0) - (h.get("event_transfers_cost") or 0)
             hist_rows[e][gw] = h
+
+    # FPL не обновляет history по ходу тура: там 0 до конца игрового дня или всего
+    # тура (GW14, 05.12.2026: 6 из 10 матчей сыграно, у всех 0). Пока тур идёт,
+    # считаем очки сами: live-очки футболистов × составы (picks).
+    cur_ev = next((ev for ev in events if ev["id"] == current), None)
+    if cur_ev and not cur_ev.get("finished") and _deadline_passed(cur_ev):
+        _apply_live_points(current, ids, points, hist_rows, errors, cfg.fpl_max_workers)
     totals = {e: sum(points[e].values()) for e in ids}
 
     # --- H2H ------------------------------------------------------------------
@@ -440,6 +447,37 @@ def _sync(cfg, db: Supabase, errors: list[str]) -> dict:
     return {**pushed, "season": season_id, "current_gw": current, "last_checked_gw": last_checked,
             "teams_loaded": len(ids), "teams_in_roster": len(roster.entry_ids),
             "predictions_settled": settled, "champions_settled": champions_settled}
+
+
+def _deadline_passed(ev: dict) -> bool:
+    dl = ev.get("deadline_time")
+    return bool(dl) and datetime.fromisoformat(dl.replace("Z", "+00:00")) <= datetime.now(timezone.utc)
+
+
+def _apply_live_points(gw: int, ids: list[int], points: dict[int, dict[int, int]],
+                       hist_rows: dict[int, dict[int, dict]], errors: list[str], workers: int) -> None:
+    try:
+        live = fpl.event_live(gw)
+    except Exception as exc:  # noqa: BLE001 — без live остаются очки из history
+        errors.append(f"live GW{gw}: {exc}")
+        return
+    updated = 0
+    for e, picks, err in fpl.parallel_map(lambda e: fpl.entry_picks(e, gw), ids, workers):
+        if err:
+            errors.append(f"live picks {e}: {err}")
+            continue
+        gross, cost = fpl.live_points(picks, live)
+        official = hist_rows[e].get(gw) or {}
+        # Если FPL уже успел обновить history и там больше — верим FPL
+        if (official.get("points") or 0) > gross:
+            continue
+        points[e][gw] = gross - cost
+        hist_rows[e][gw] = {**official, "event": gw, "points": gross, "event_transfers_cost": cost}
+        updated += 1
+    if updated:
+        vals = sorted((points[e][gw] for e in ids if gw in points[e]), reverse=True)
+        log.info("Live GW%d: очки посчитаны для %d команд, лучший %d, средний %.1f",
+                 gw, updated, vals[0], sum(vals) / len(vals))
 
 
 def _live_post(db: Supabase, season_id: str, events: list[dict], current: int, ids: list[int],
