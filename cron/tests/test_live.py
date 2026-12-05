@@ -90,9 +90,15 @@ def test_sync_writes_live_post(monkeypatch):
         if ev["id"] == live_gw:
             ev["deadline_time"] = "2026-01-01T18:30:00Z"
     hist = fpl.entry_history
+    # Как в GW14 05.12.2026: history по ходу тура отдаёт 0 (кроме штрафа)
     monkeypatch.setattr(fpl, "entry_history", lambda e: {
-        **hist(e), "current": hist(e)["current"] + [{"event": live_gw, "points": 30 + e % 50, "event_transfers_cost": 0}]})
+        **hist(e), "current": hist(e)["current"] + [{"event": live_gw, "points": 0, "event_transfers_cost": 4 * (e == 1001)}]})
     monkeypatch.setattr(fpl, "fixtures", lambda gw: FIXTURES)
+    monkeypatch.setattr(fpl, "event_live", lambda gw: {1: 13, 2: 2, 3: 6})
+    monkeypatch.setattr(fpl, "entry_picks", lambda e, gw: {
+        "picks": [{"element": 1, "multiplier": 2 if e % 2 else 1}, {"element": 2, "multiplier": 1},
+                  {"element": 3, "multiplier": 0}],
+        "entry_history": {"event_transfers_cost": 4 * (e == 1001)}})
     monkeypatch.setenv("DRY_RUN", "1")
 
     from fpl_sync.config import load_config
@@ -115,3 +121,15 @@ def test_sync_writes_live_post(monkeypatch):
     assert len(live) == 1 and live[0]["gw"] == live_gw
     # Анонсов тура в DRY_RUN нет — дерби посчитаны заново, по одному из лиги
     assert {d["league_slug"] for d in live[0]["payload"]["derbies"]} == {"a-1", "b-1"}
+    # Очки посчитаны из live: нечётные — капитан 13×2 + 2 = 28, чётные 13 + 2 = 15; 1001 со штрафом −4
+    pl = live[0]["payload"]
+    assert pl["top"][0]["points"] == 28
+    derby_pts = {d["a"]["points"] for d in pl["derbies"]} | {d["b"]["points"] for d in pl["derbies"]}
+    assert derby_pts <= {28, 15, 24} and 0 not in derby_pts
+
+
+def test_live_points_from_picks():
+    picks = {"picks": [{"element": 10, "multiplier": 3}, {"element": 11, "multiplier": 1},
+                       {"element": 12, "multiplier": 0}, {"element": 99, "multiplier": 1}],
+             "entry_history": {"event_transfers_cost": 8}}
+    assert fpl.live_points(picks, {10: 9, 11: 2, 12: 15}) == (29, 8)

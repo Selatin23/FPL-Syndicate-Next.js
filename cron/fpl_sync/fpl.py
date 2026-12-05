@@ -84,6 +84,26 @@ def entry_picks(entry_id: int, gw: int) -> dict:
     return get_json(f"entry/{entry_id}/event/{gw}/picks/")
 
 
+def event_live(gw: int) -> dict[int, int]:
+    """Live-очки футболистов в туре: {id футболиста: очки}. FPL обновляет их по ходу матчей."""
+    data = get_json(f"event/{gw}/live/")
+    return {int(el["id"]): int((el.get("stats") or {}).get("total_points") or 0)
+            for el in data.get("elements", []) if "id" in el}
+
+
+def live_points(picks: dict, live: dict[int, int]) -> tuple[int, int]:
+    """(очки состава до штрафа, штраф за трансферы) по live-очкам футболистов.
+
+    multiplier в picks уже учитывает фишки: капитан 2, тройной капитан 3,
+    скамейка 0 (1 при Bench Boost). Автозамены и переход капитанства к вице
+    FPL делает только в конце тура, здесь их нет.
+    """
+    gross = sum(live.get(int(p["element"]), 0) * int(p.get("multiplier") or 0)
+                for p in picks.get("picks", []) if "element" in p)
+    cost = int((picks.get("entry_history") or {}).get("event_transfers_cost") or 0)
+    return gross, cost
+
+
 def h2h_matches(league_id: int, max_pages: int = 50) -> list[dict]:
     """Все матчи H2H-лиги (постранично). Пропускает выходные и матчи со «средним»."""
     rows: list[dict] = []
