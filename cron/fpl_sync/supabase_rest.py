@@ -137,10 +137,14 @@ class Supabase:
         self._check(resp, f"rpc {fn}")
         return resp.json() if resp.content else None
 
-    def select(self, table: str, params: dict[str, str], page_size: int = 1000) -> list[dict[str, Any]]:
-        """SELECT с постраничной выборкой: Supabase отдаёт не больше 1000 строк за раз."""
+    def select(self, table: str, params: dict[str, str], page_size: int = 1000,
+               max_rows: int | None = None) -> list[dict[str, Any]]:
+        """SELECT с постраничной выборкой: Supabase отдаёт не больше 1000 строк за раз.
+        max_rows — одна страница такого размера (например, «есть ли хоть одна строка»)."""
         if self.dry_run:
             return []
+        if max_rows is not None:
+            page_size = max_rows
         rows: list[dict[str, Any]] = []
         offset = 0
         while True:
@@ -153,6 +157,6 @@ class Supabase:
             self._check(resp, f"select {table}")
             batch = resp.json()
             rows.extend(batch)
-            if len(batch) < page_size:
+            if len(batch) < page_size or max_rows is not None:
                 return rows
             offset += page_size
