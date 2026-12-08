@@ -3,7 +3,7 @@
 from datetime import datetime, timezone
 
 from fpl_sync import telegram as tg
-from fpl_sync.telegram import TelegramError, caption, pick_new, press_ready
+from fpl_sync.telegram import TelegramError, caption, parse_chats, pick_new, press_ready
 
 NOW = datetime(2026, 12, 5, 12, 0, tzinfo=timezone.utc)
 SITE = "https://site.test"
@@ -20,7 +20,7 @@ class FakeDB:
 
     def __init__(self, posts, log=None, confs=(), questions=(), managers=()):
         self.posts = {p["id"]: p for p in posts}
-        self.log = {r["post_id"]: dict(r) for r in (log or [])}
+        self.log = {(r["post_id"], r.get("chat_id", "@chan")): {"chat_id": "@chan", **r} for r in (log or [])}
         self.confs, self.questions, self.managers = list(confs), list(questions), list(managers)
 
     @staticmethod
@@ -30,6 +30,8 @@ class FakeDB:
     def select(self, table, params, page_size=1000, max_rows=None):
         if table == "telegram_posts":
             rows = list(self.log.values())
+            if "chat_id" in params:
+                rows = [r for r in rows if r["chat_id"] == params["chat_id"][3:]]
             if "post_id" in params:
                 rows = [r for r in rows if r["post_id"] in self._ids(params["post_id"])]
             if params.get("status"):
@@ -56,25 +58,37 @@ class FakeDB:
 
     def upsert(self, table, rows, on_conflict, ignore_duplicates=False):
         for r in rows:
-            if r["post_id"] not in self.log or not ignore_duplicates:
-                self.log[r["post_id"]] = {"version": None, "message_id": None, "mode": None, **r}
+            k = (r["post_id"], r["chat_id"])
+            if k not in self.log or not ignore_duplicates:
+                self.log[k] = {"version": None, "message_id": None, "mode": None, **r}
 
     def update(self, table, filters, values):
-        self.log[filters["post_id"][3:]].update(values)
+        for k, r in list(self.log.items()):
+            if r["chat_id"] == filters["chat_id"][3:] and ("post_id" not in filters or k[0] == filters["post_id"][3:]):
+                r.update(values)
+                if "chat_id" in values:
+                    self.log[(k[0], values["chat_id"])] = self.log.pop(k)
 
     def delete(self, table, filters):
-        self.log.pop(filters["post_id"][3:], None)
+        self.log.pop((filters["post_id"][3:], filters["chat_id"][3:]), None)
+
+    def row(self, post_id, chat="@chan"):
+        return self.log[(post_id, chat)]
 
 
 class FakeBot:
     def __init__(self, fail=None):
         self.calls, self.fail, self.next_id = [], fail, 100
 
+    def __call__(self, chat):  # фабрика бота для чата: в тестах один бот на все чаты
+        self.chat = chat
+        return self
+
     def send(self, text, image, link, markup):
         if self.fail:
             raise self.fail
         self.next_id += 1
-        self.calls.append(("send", text, image, link, markup))
+        self.calls.append(("send", text, image, link, markup, self.chat))
         return self.next_id, "photo"
 
     def edit(self, message_id, mode, text, image, link, markup):
@@ -84,8 +98,8 @@ class FakeBot:
         self.calls.append(("delete", message_id))
 
 
-def run(db, bot):
-    return tg.publish(db, "token", "@chan", SITE, now=NOW, bot=bot, sleep=lambda s: None)
+def run(db, bot, chats="@chan"):
+    return tg.publish(db, "token", chats, SITE, now=NOW, bot=bot, sleep=lambda s: None)
 
 
 def test_skipped_without_secrets():
@@ -139,7 +153,7 @@ def test_sends_new_posts_once_in_time_order():
     assert out["telegram_sent"] == 2
     assert [c[3] for c in bot.calls] == [f"{SITE}/p/p2", f"{SITE}/p/p1"]
     assert bot.calls[0][2].startswith(f"{SITE}/p/p2/opengraph-image?v=")
-    assert db.log["p1"]["status"] == "sent" and db.log["p1"]["message_id"]
+    assert db.row("p1")["status"] == "sent" and db.row("p1")["message_id"]
     bot2 = FakeBot()
     run(db, bot2)
     assert bot2.calls == []
@@ -152,7 +166,7 @@ def test_press_waits_for_answers():
                 questions=[{"conference_id": "c1", "position": 1, "question": "Q", "answer": None}])
     bot = FakeBot()
     run(db, bot)
-    assert bot.calls == [] and "p1" not in db.log
+    assert bot.calls == [] and ("p1", "@chan") not in db.log
     db.confs[0]["status"], db.questions[0]["answer"] = "answered", "A"
     run(db, bot)
     assert len(bot.calls) == 1 and "«A»" in bot.calls[0][1]
@@ -164,7 +178,7 @@ def test_live_post_is_edited_not_resent():
     bot = FakeBot()
     run(db, bot)
     assert [c[0] for c in bot.calls] == ["send"]
-    db.log["p1"]["sent_at"] = "2026-12-05T11:00:00+00:00"
+    db.row("p1")["sent_at"] = "2026-12-05T11:00:00+00:00"
     run(db, bot)  # ничего не изменилось — не трогаем
     assert len(bot.calls) == 1
     live["payload"] = {"status": "finished", "top": [], "avg": 55}
@@ -181,16 +195,62 @@ def test_hidden_post_deleted_from_channel():
     bot = FakeBot()
     out = run(db, bot)
     assert ("delete", 55) in bot.calls and out["telegram_deleted"] == 1
-    assert db.log["p1"]["status"] == "deleted"
+    assert db.row("p1")["status"] == "deleted"
 
 
 def test_rate_limit_leaves_post_for_next_run():
     db = FakeDB([post(1)], log=[{"post_id": "x", "status": "skipped"}])
     out = run(db, FakeBot(fail=TelegramError(429, "Too Many Requests", 30)))
-    assert "лимит" in out["telegram"] and "p1" not in db.log
+    assert "лимит" in out["telegram"] and ("p1", "@chan") not in db.log
 
 
 def test_bad_post_marked_failed_and_not_retried():
     db = FakeDB([post(1)], log=[{"post_id": "x", "status": "skipped"}])
     run(db, FakeBot(fail=TelegramError(400, "Bad Request: can't parse entities")))
-    assert db.log["p1"]["status"] == "failed"
+    assert db.row("p1")["status"] == "failed"
+
+
+def test_parse_chats():
+    assert parse_chats(" @a, -100123 ;@a,, ") == ["@a", "-100123"]
+    assert parse_chats(None) == []
+
+
+def test_several_chats_each_get_posts_and_live_edits():
+    live = post(1, "gw_live", payload={"status": "live", "top": [], "avg": 50})
+    db = FakeDB([live], log=[{"post_id": "x", "status": "skipped", "chat_id": "@a"},
+                             {"post_id": "x", "status": "skipped", "chat_id": "@b"}])
+    bot = FakeBot()
+    run(db, bot, "@a,@b")
+    assert [(c[0], c[5]) for c in bot.calls] == [("send", "@a"), ("send", "@b")]
+    for chat in ("@a", "@b"):
+        db.row("p1", chat)["sent_at"] = "2026-12-05T11:00:00+00:00"
+    live["payload"] = {"status": "finished", "top": [], "avg": 55}
+    run(db, bot, "@a,@b")
+    assert [c[0] for c in bot.calls[2:]] == ["edit", "edit"]
+
+
+def test_legacy_rows_go_to_first_chat_and_new_chat_gets_latest_only():
+    posts = [post(i, at=f"2026-12-05T0{i}:00:00+00:00") for i in range(1, 6)]
+    db = FakeDB(posts, log=[{"post_id": p["id"], "status": "sent", "message_id": 9, "chat_id": "",
+                             "sent_at": "2026-12-05T10:00:00+00:00", "kind": "gw_summary"} for p in posts])
+    bot = FakeBot()
+    run(db, bot, "@old,@new")
+    assert all(k[1] in ("@old", "@new") for k in db.log)
+    assert [c[3] for c in bot.calls] == [f"{SITE}/p/p3", f"{SITE}/p/p4", f"{SITE}/p/p5"]
+    assert {c[5] for c in bot.calls} == {"@new"}
+
+
+def test_broken_chat_does_not_block_others():
+    class Picky(FakeBot):
+        def send(self, *a):
+            if self.chat == "@gone":
+                raise TelegramError(400, "Bad Request: chat not found")
+            return super().send(*a)
+    db = FakeDB([post(1)], log=[{"post_id": "x", "status": "skipped", "chat_id": c} for c in ("@gone", "@ok")])
+    bot = Picky()
+    try:
+        run(db, bot, "@gone,@ok")
+        raise AssertionError("ошибка чата должна попасть в журнал синка")
+    except RuntimeError as exc:
+        assert "@gone" in str(exc)
+    assert [c[5] for c in bot.calls] == ["@ok"]

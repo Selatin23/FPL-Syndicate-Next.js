@@ -12,9 +12,14 @@
 * Telegram пускает в канал около 20 сообщений в минуту, поэтому за прогон
   уходит не больше MAX_PER_RUN постов с паузой; остальное — следующим синком.
 
-Что уже опубликовано, записано в telegram_posts (миграция
-20261205120000_telegram.sql). Без TELEGRAM_BOT_TOKEN и TELEGRAM_CHAT_ID шаг
-тихо пропускается.
+Чатов может быть несколько: TELEGRAM_CHAT_ID — список через запятую (каналы,
+группы). Каждый чат ведётся отдельно: свой учёт отправленного, свой live-пост,
+новый чат при подключении получает только самые свежие посты, а сбой в одном
+чате (бота убрали из группы) не мешает остальным.
+
+Что уже опубликовано, записано в telegram_posts по паре (пост, чат) — миграции
+20261205120000_telegram.sql и 20261208130000_telegram_chats.sql. Без
+TELEGRAM_BOT_TOKEN и TELEGRAM_CHAT_ID шаг тихо пропускается.
 """
 
 from __future__ import annotations
@@ -39,7 +44,8 @@ LOOKBACK = timedelta(days=2)          # новые посты ищем за эт
 PRESS_LOOKBACK = timedelta(days=10)   # пресс-конференцию ждём, пока менеджер ответит
 WATCH = timedelta(days=10)            # столько следим за отправленным: live-правки, скрытие
 FIRST_RUN_SEND = 3                    # при первом включении — только самые свежие посты
-MAX_PER_RUN = 15
+MAX_PER_RUN = 15                      # на каждый чат
+TIME_BUDGET = 300                     # секунд на весь шаг: синк не должен растягиваться
 PAUSE = 3.2                           # секунд между сообщениями в канал
 CAPTION_MAX = 1000                    # лимит подписи к фото в Telegram — 1024
 TIMEOUT = 40                          # Telegram сам скачивает картинку с сайта — бывает небыстро
@@ -257,13 +263,31 @@ class Bot:
 POST_FIELDS = "id,kind,gw,title,body,payload,entry_id,conference_id,league_slug,published_at,is_hidden"
 
 
+def parse_chats(value: str | None) -> list[str]:
+    """«@chan, -100123 ;@chan» → ['@chan', '-100123'] (без повторов, порядок сохраняется)."""
+    out: list[str] = []
+    for part in (value or "").replace(";", ",").replace("\n", ",").split(","):
+        part = part.strip()
+        if part and part not in out:
+            out.append(part)
+    return out
+
+
 @dataclass
 class Ctx:
     db: Supabase
     bot: Bot
     site: str
     sleep: Callable[[float], None]
+    chat: str = ""
+    deadline: float = float("inf")    # time.monotonic(), после которого новое не шлём
     sent_now: int = 0
+
+    def key(self, post_id: str) -> dict[str, str]:
+        return {"post_id": f"eq.{post_id}", "chat_id": f"eq.{self.chat}"}
+
+    def out_of_time(self) -> bool:
+        return time.monotonic() > self.deadline
 
     def image(self, post: dict, version: str) -> str:
         # ?v= — Telegram кеширует картинку по адресу, а live-пост меняется
@@ -285,43 +309,58 @@ def _chunks(items: list[str], n: int = 80):
 
 
 def publish(db: Supabase, token: str | None, chat_id: str | None, site: str,
-            now: datetime | None = None, bot: Bot | None = None,
+            now: datetime | None = None, bot: Callable[[str], Bot] | None = None,
             sleep: Callable[[float], None] = time.sleep) -> dict[str, Any]:
-    if not token or not chat_id:
+    chats = parse_chats(chat_id)
+    if not token or not chats:
         return {"telegram": "нет TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID"}
     if db.dry_run:
         return {"telegram": "dry run"}
     now = now or datetime.now(timezone.utc)
-    ctx = Ctx(db, bot or Bot(token, chat_id), site.rstrip("/"), sleep)
+    session = requests.Session()
+    make_bot = bot or (lambda chat: Bot(token, chat, session))
 
     try:
-        any_logged = db.select("telegram_posts", {"select": "post_id"}, max_rows=1)
+        # Строки, записанные до поддержки нескольких чатов, относятся к первому чату списка
+        db.update("telegram_posts", {"chat_id": "eq."}, {"chat_id": chats[0]})
     except SupabaseError as exc:
-        if "telegram_posts" in str(exc):
-            return {"telegram": "нет таблицы telegram_posts: примените миграцию 20261205120000_telegram.sql"}
+        if "telegram_posts" in str(exc) or "chat_id" in str(exc):
+            return {"telegram": "примените миграции 20261205120000_telegram.sql и 20261208130000_telegram_chats.sql"}
         raise
-    first_run = not any_logged
 
     summary: dict[str, Any] = {"telegram_sent": 0, "telegram_edited": 0, "telegram_deleted": 0}
-    try:
-        _follow_up(ctx, now, summary)
-        _send_new(ctx, now, first_run, summary)
-    except TelegramError as exc:
-        if exc.code == 429:
-            summary["telegram"] = f"лимит Telegram, продолжим следующим синком (ждать {exc.retry_after} с)"
-        elif exc.fatal:
-            raise RuntimeError(f"Telegram не принимает сообщения: {exc.description}. "
-                               "Проверьте токен, id канала и что бот — админ канала") from exc
-        else:
-            raise
-    log.info("Telegram: %s", summary)
+    problems: list[str] = []
+    deadline = time.monotonic() + TIME_BUDGET
+    pause_shared = {"n": 0}
+    for chat in chats:
+        ctx = Ctx(db, make_bot(chat), site.rstrip("/"), sleep, chat=chat, deadline=deadline,
+                  sent_now=pause_shared["n"])
+        first_run = not db.select("telegram_posts", {"select": "post_id", "chat_id": f"eq.{chat}"}, max_rows=1)
+        try:
+            _follow_up(ctx, now, summary)
+            _send_new(ctx, now, first_run, summary)
+        except TelegramError as exc:
+            if exc.code == 429:
+                problems.append(f"{chat}: лимит Telegram, продолжим следующим синком")
+            elif exc.fatal:
+                problems.append(f"{chat}: Telegram не принимает сообщения ({exc.description}). "
+                                "Проверьте id чата и что бот там админ / участник")
+            else:
+                raise
+        pause_shared["n"] = ctx.sent_now
+    log.info("Telegram: %s %s", summary, problems)
+    fatal = [p for p in problems if "лимит" not in p]
+    if fatal:
+        raise RuntimeError("; ".join(fatal))
+    if problems:
+        summary["telegram"] = "; ".join(problems)
     return summary
 
 
 def _follow_up(ctx: Ctx, now: datetime, summary: dict) -> None:
     """Уже отправленное: правим live-пост, удаляем скрытые и удалённые посты."""
     rows = ctx.db.select("telegram_posts", {
-        "select": "post_id,message_id,mode,version,kind", "status": "eq.sent",
+        "select": "post_id,message_id,mode,version,kind", "status": "eq.sent", "chat_id": f"eq.{ctx.chat}",
         "sent_at": f"gte.{(now - WATCH).isoformat()}",
     })
     if not rows:
@@ -335,7 +374,7 @@ def _follow_up(ctx: Ctx, now: datetime, summary: dict) -> None:
         if post is None or post.get("is_hidden"):
             ctx.pause()
             ctx.bot.delete(r["message_id"])
-            ctx.db.update("telegram_posts", {"post_id": f"eq.{r['post_id']}"},
+            ctx.db.update("telegram_posts", ctx.key(r["post_id"]),
                           {"status": "deleted", "updated_at": now.isoformat()})
             summary["telegram_deleted"] += 1
             continue
@@ -356,10 +395,10 @@ def _follow_up(ctx: Ctx, now: datetime, summary: dict) -> None:
             log.warning("Telegram: live-пост не обновился: %s", exc)
             if "not found" not in exc.description:
                 continue
-            ctx.db.update("telegram_posts", {"post_id": f"eq.{post['id']}"},
+            ctx.db.update("telegram_posts", ctx.key(post["id"]),
                           {"status": "deleted", "error": exc.description[:300], "updated_at": now.isoformat()})
             continue
-        ctx.db.update("telegram_posts", {"post_id": f"eq.{post['id']}"},
+        ctx.db.update("telegram_posts", ctx.key(post["id"]),
                       {"version": version, "updated_at": now.isoformat()})
         summary["telegram_edited"] += 1
 
@@ -377,7 +416,8 @@ def _send_new(ctx: Ctx, now: datetime, first_run: bool, summary: dict) -> None:
     ids = [p["id"] for p in posts + press]
     logged: set[str] = set()
     for part in _chunks(ids):
-        logged |= {r["post_id"] for r in db.select("telegram_posts", {"select": "post_id", "post_id": _in(part)})}
+        logged |= {r["post_id"] for r in db.select("telegram_posts", {
+            "select": "post_id", "post_id": _in(part), "chat_id": f"eq.{ctx.chat}"})}
     press = [p for p in press if p["id"] not in logged]
 
     # Пресс-конференции: ответы и статус
@@ -403,8 +443,9 @@ def _send_new(ctx: Ctx, now: datetime, first_run: bool, summary: dict) -> None:
     to_send, skipped = pick_new(candidates, logged, first_run)
     skipped += never
     if skipped:
-        db.upsert("telegram_posts", [{"post_id": p["id"], "kind": p["kind"], "status": "skipped"} for p in skipped],
-                  "post_id", ignore_duplicates=True)
+        db.upsert("telegram_posts", [{"post_id": p["id"], "chat_id": ctx.chat, "kind": p["kind"],
+                                      "status": "skipped"} for p in skipped],
+                  "post_id,chat_id", ignore_duplicates=True)
 
     entry_ids = sorted({p["entry_id"] for p in to_send if p.get("entry_id")
                         and p["kind"] in ("manager_post", "press_conference")})
@@ -416,14 +457,15 @@ def _send_new(ctx: Ctx, now: datetime, first_run: bool, summary: dict) -> None:
 
     sent = 0
     for post in to_send:
-        if sent >= MAX_PER_RUN:
-            summary["telegram_queued"] = len(to_send) - sent
+        if sent >= MAX_PER_RUN or ctx.out_of_time():
+            summary["telegram_queued"] = summary.get("telegram_queued", 0) + len(to_send) - sent
             break
         text = caption(post, managers=managers, questions=questions.get(post.get("conference_id") or ""))
         version = version_of(text, post)
         # Сначала помечаем: лучше потерять сообщение при сбое, чем отправить его дважды
-        db.upsert("telegram_posts", [{"post_id": post["id"], "kind": post["kind"], "status": "pending",
-                                      "version": version}], "post_id", ignore_duplicates=True)
+        db.upsert("telegram_posts", [{"post_id": post["id"], "chat_id": ctx.chat, "kind": post["kind"],
+                                      "status": "pending", "version": version}],
+                  "post_id,chat_id", ignore_duplicates=True)
         ctx.pause()
         link = f"{ctx.site}/p/{post['id']}"
         try:
@@ -431,21 +473,21 @@ def _send_new(ctx: Ctx, now: datetime, first_run: bool, summary: dict) -> None:
         except TelegramError as exc:
             if exc.code == 429 or exc.fatal:
                 # Не отправилось — снимаем пометку, попробуем следующим синком
-                db.delete("telegram_posts", {"post_id": f"eq.{post['id']}"})
+                db.delete("telegram_posts", ctx.key(post["id"]))
                 raise
-            db.update("telegram_posts", {"post_id": f"eq.{post['id']}"},
+            db.update("telegram_posts", ctx.key(post["id"]),
                       {"status": "failed", "error": exc.description[:300], "updated_at": now.isoformat()})
             log.warning("Telegram: пост %s не отправлен: %s", post["id"], exc)
             continue
         except requests.RequestException as exc:
             # Сеть: сообщение могло и уйти, повторять не будем
-            db.update("telegram_posts", {"post_id": f"eq.{post['id']}"},
+            db.update("telegram_posts", ctx.key(post["id"]),
                       {"status": "failed", "error": str(exc)[:300], "updated_at": now.isoformat()})
             log.warning("Telegram: пост %s, сбой сети: %s", post["id"], exc)
             continue
-        db.update("telegram_posts", {"post_id": f"eq.{post['id']}"}, {
+        db.update("telegram_posts", ctx.key(post["id"]), {
             "status": "sent", "message_id": message_id, "mode": mode,
             "sent_at": datetime.now(timezone.utc).isoformat(), "updated_at": now.isoformat(),
         })
         sent += 1
-        summary["telegram_sent"] = sent
+        summary["telegram_sent"] += 1
