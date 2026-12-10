@@ -26,6 +26,9 @@ export const CommentIcon = (p: P) => (
   <Svg {...p}><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" /></Svg>
 );
 export const ShareIcon = (p: P) => <Svg {...p}><path d="M4 12l16-8-6 16-2-6-8-2z" /></Svg>;
+export const PenIcon = (p: P) => (
+  <Svg strokeWidth={2} {...p}><path d="M4 20l4-1 11-11a2.1 2.1 0 0 0-3-3L5 16zM14 7l3 3" /></Svg>
+);
 export const MicIcon = (p: P) => (
   <Svg strokeWidth={2} {...p}><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></Svg>
 );

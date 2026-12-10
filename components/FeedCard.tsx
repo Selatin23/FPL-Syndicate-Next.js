@@ -3,7 +3,7 @@ import type { FeedItem } from '@/lib/data';
 import type { Manager } from '@/lib/types';
 import { fmtDeadline, fmtDec, fmtInt, fmtTenge, leagueDisplayName, plural, timeAgo, timeLeft } from '@/lib/format';
 import { Avatar } from './Avatar';
-import { ClockIcon, MicIcon, SquidIcon } from './Icons';
+import { ClockIcon, MicIcon, PenIcon, SquidIcon } from './Icons';
 import { FormBadges } from './FormBadges';
 import { PollVote } from './PollVote';
 import { PressChat } from './PressChat';
@@ -289,6 +289,65 @@ export function FeedCard({ item, now }: { item: FeedItem; now: number }) {
           )}
         </div>
         {post.body && <p className="card-body">{post.body}</p>}
+        <Actions item={item} />
+      </article>
+    );
+  }
+
+  // --- Колонка AI-обозревателя ---------------------------------------------
+  // Текст пишет ИИ по реальным данным (cron проверяет числа и имена), прогноз — отдельно и как мнение.
+  if (post.kind === 'journalist') {
+    const paras = (post.body ?? '').split(/\n\s*\n/).map((x) => x.trim()).filter(Boolean);
+    const heroes = (Array.isArray(p.entries) ? p.entries : []).map(m).filter((x): x is Manager => !!x).slice(0, 3);
+    const highlights = (Array.isArray(p.highlights) ? p.highlights : [])
+      .map((x) => x as Record<string, unknown>).filter((x) => s(x.label) && s(x.value)).slice(0, 3);
+    const forecast = s(p.forecast);
+    return (
+      <article className="card">
+        <div className="card-head">
+          <span className="av av-icon" style={{ background: 'var(--accent)', color: 'var(--bg)' }}><PenIcon size={20} /></span>
+          <div className="card-head-text">
+            <div className="card-title">{s(p.author) || 'Обозреватель синдиката'}</div>
+            <div className="meta">AI-обозреватель · GW{post.gw} · {when}</div>
+          </div>
+        </div>
+        <div className="panel">
+          <div className="kicker">{(s(p.rubric) || 'Колонка').toUpperCase()}{league ? ` · ЛИГА ${leagueDisplayName(league.name).toUpperCase()}` : ''}</div>
+          <h3 className="column-title">{post.title}</h3>
+          {highlights.length > 0 && (
+            <div className="stats3">
+              {highlights.map((h, i) => <Stat key={i} label={s(h.label)} value={s(h.value)} />)}
+            </div>
+          )}
+          {heroes.length > 0 && (
+            <div className="column-heroes">
+              {heroes.map((h) => (
+                <Link key={h.entry_id} href={`/managers/${h.entry_id}`} className="column-hero plain-link">
+                  <Avatar manager={h} size={28} />
+                  <span>{h.team_name}</span>
+                </Link>
+              ))}
+            </div>
+          )}
+        </div>
+        {paras.length > 0 && (
+          <div className="card-body column-body">
+            <p>{paras[0]}</p>
+            {paras.length > 1 && (
+              <details className="column-more">
+                <summary>Читать дальше</summary>
+                {paras.slice(1).map((x, i) => <p key={i}>{x}</p>)}
+              </details>
+            )}
+          </div>
+        )}
+        {forecast && (
+          <div className="column-forecast">
+            <div className="column-forecast-label">Мнение обозревателя · прогноз, а не факт</div>
+            <p>{forecast}</p>
+          </div>
+        )}
+        <div className="column-note">Текст подготовил ИИ по данным FPL синдиката. Цифры и имена сверены автоматически.</div>
         <Actions item={item} />
       </article>
     );

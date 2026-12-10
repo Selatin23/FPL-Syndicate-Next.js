@@ -31,6 +31,10 @@ class Config:
     telegram_bot_token: str | None = None
     telegram_chat_id: str | None = None
     site_url: str = "https://fpl-syndicate.vercel.app"
+    # AI-обозреватель: ключ Gemini API (Google AI Studio, бесплатный тариф). Пусто — колонок нет.
+    gemini_api_key: str | None = None
+    gemini_model: str | None = None
+    journalist_per_gw: int = 3
 
 
 def _required(name: str) -> str:
@@ -60,5 +64,8 @@ def load_config() -> Config:
         vapid_subject=os.environ.get("VAPID_SUBJECT", "").strip() or "https://fpl-syndicate.vercel.app",
         telegram_bot_token=os.environ.get("TELEGRAM_BOT_TOKEN", "").strip() or None,
         telegram_chat_id=os.environ.get("TELEGRAM_CHAT_ID", "").strip() or None,
+        gemini_api_key=os.environ.get("GEMINI_API_KEY", "").strip() or None,
+        gemini_model=os.environ.get("GEMINI_MODEL", "").strip() or None,
+        journalist_per_gw=int(os.environ.get("JOURNALIST_PER_GW", "").strip() or 3),
         site_url=(os.environ.get("SITE_URL", "").strip() or "https://fpl-syndicate.vercel.app").rstrip("/"),
     )

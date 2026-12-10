@@ -101,6 +101,11 @@ jobs:
           # Telegram-канал (необязательно): без токена и id канала шаг пропускается
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          # AI-обозреватель (необязательно): ключ Gemini API из Google AI Studio. Без ключа колонок нет.
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          # Необязательно: другая модель Gemini и число колонок за тур (по умолчанию 3)
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+          JOURNALIST_PER_GW: ${{ vars.JOURNALIST_PER_GW }}
           DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
           SYNC_EVERY_MIN: "15"
           LOOP_MINUTES: "320"

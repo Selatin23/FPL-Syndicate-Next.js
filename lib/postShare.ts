@@ -17,6 +17,7 @@ export const KIND_TAG: Record<string, string> = {
   gw_preview: 'Анонс тура',
   derby: 'Дерби тура',
   gw_live: 'Live тура',
+  journalist: 'Колонка обозревателя',
 };
 
 export const n = (v: unknown) => (typeof v === 'number' ? v : Number(v));
@@ -144,6 +145,14 @@ export function shareText(item: FeedItem): { title: string; description: string 
       return {
         title: `${name}${author?.team_name ? ` («${author.team_name}»)` : ''} в синдикате`,
         description: body || (s(p.image_url) ? 'Картинка от менеджера.' : 'Пост менеджера.'),
+      };
+    }
+    case 'journalist': {
+      const forecast = s(p.forecast);
+      return {
+        title: post.title,
+        description: join(`${s(p.rubric) || 'Колонка'} · ${s(p.author) || 'обозреватель'}.`, body,
+          forecast ? `Мнение обозревателя: ${forecast}` : ''),
       };
     }
     case 'squid_update':
