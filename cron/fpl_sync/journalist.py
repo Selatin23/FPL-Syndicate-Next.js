@@ -145,7 +145,7 @@ def _card(desk: Desk, e: int, slug: str | None = None, *, results: int = 5) -> d
                   "season_fpl_points": s.total_points})
         last = sorted(s.results.items())[-results:]
         if last:
-            d["last_results"] = [RESULT_RU[r] for _, r in last]
+            d["last_results_old_to_new"] = [RESULT_RU[r] for _, r in last]
     if desk.gw in desk.points.get(e, {}):
         d["gw_points"] = desk.points[e][desk.gw]
     return d
@@ -857,11 +857,8 @@ def run(db: Supabase, desk: Desk, *, api_key: str | None, model: str | None, now
     recent = [h.get("title") or "" for h in history[:8]]
 
     if db.dry_run:
-        for t in topics[:6]:
-            log.info("Журналист (dry run): тема %s [%s], оценка %.1f\n%s", t.key, t.rubric, t.score,
-                     json.dumps(t.facts, ensure_ascii=False))
-        if not (api_key or llm):
-            return {"journalist_topics": [t.key for t in topics[:6]]}
+        return _dry_run(desk, topics, this_cycle=[meta(h) for h in this_cycle], per_gw=per_gw,
+                        llm=llm or (Gemini(api_key, model) if api_key else None), recent=recent)
 
     llm = llm or Gemini(api_key or "", model)
     tried = []
@@ -889,3 +886,38 @@ def run(db: Supabase, desk: Desk, *, api_key: str | None, model: str | None, now
         if art:
             return {"journalist": f"опубликовано: {topic.key}", "journalist_calls": llm.calls}
     return {"journalist": f"отклонены проверкой: {', '.join(tried)}", "journalist_calls": llm.calls}
+
+
+def _dry_run(desk: Desk, topics: list[Topic], *, this_cycle: list[dict], per_gw: int,
+             llm: Gemini | None, recent: list[str]) -> dict:
+    """Пробный прогон: какие колонки вышли бы в этом туре. С ключом — и их тексты (в лог, не в базу)."""
+    picks: list[Topic] = []
+    chosen = list(this_cycle)
+    while len(picks) + len(this_cycle) < per_gw:
+        ranked = rank_topics(topics, this_cycle=chosen, history=chosen, rejected=set(),
+                             all_leagues=list(desk.league_names))
+        if not ranked:
+            break
+        t = ranked[0]
+        picks.append(t)
+        chosen.append({"topic": t.type, "topic_key": t.key, "league_slug": t.league_slug, "entries": t.entries})
+    log.info("Журналист (dry run): кандидатов %d по видам %s", len(topics), dict(Counter(t.type for t in topics)))
+    out: dict[str, Any] = {"journalist_topics": [t.key for t in picks]}
+    for t in picks:
+        log.info("Журналист (dry run): тема %s [%s], оценка %.1f\nDATA %s", t.key, t.rubric, t.score,
+                 json.dumps(t.facts, ensure_ascii=False))
+        if not llm:
+            continue
+        try:
+            art, errs, raw = write_article(llm, t, desk, recent)
+        except LLMError as exc:
+            log.warning("Журналист (dry run): Gemini: %s", exc)
+            break
+        if art:
+            log.info("Журналист (dry run): КОЛОНКА %s\n%s\n\n%s\n\nМнение обозревателя: %s",
+                     t.rubric, art.headline, art.body, art.forecast)
+            recent = [art.headline, *recent]
+        else:
+            log.info("Журналист (dry run): тема %s отклонена проверкой: %s\nОтвет: %s", t.key, errs,
+                     json.dumps(raw, ensure_ascii=False))
+    return out
