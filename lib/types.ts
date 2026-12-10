@@ -234,6 +234,13 @@ export interface PointsTotals {
   updated_at: string;
 }
 
+/** Точка отсчёта рейтинга прогнозистов (миграция 20261210120000_predictors_reset.sql). */
+export interface PredictionRatingStart {
+  id: boolean;
+  started_at: string;
+  note: string | null;
+}
+
 export interface Tables {
   seasons: Season;
   leagues: League;
@@ -252,6 +259,7 @@ export interface Tables {
   feed_posts: FeedPost;
   points_ledger: PointsEntry;
   points_totals: PointsTotals;
+  prediction_rating_start: PredictionRatingStart;
 }
 
 export type TableName = keyof Tables;

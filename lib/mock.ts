@@ -467,7 +467,7 @@ function build(now: number): Db {
     seasons, leagues: leagueRows, managers, season_entries: entries, gameweeks, gw_scores: scores,
     h2h_matches: matches, chips_used: chips, squid_cycles: squidCycles, squid_players: squidPlayers,
     cup_entries: cups, achievements, press_conferences: conferences, press_questions: questions, feed_posts: posts,
-    points_ledger: ledger, points_totals: [...totals.values()],
+    points_ledger: ledger, points_totals: [...totals.values()], prediction_rating_start: [],
   };
 }
 
