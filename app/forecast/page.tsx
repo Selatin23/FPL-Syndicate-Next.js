@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { getForecast, getPredictors, getSiteContext, type FeedItem } from '@/lib/data';
+import { getForecast, getPredictors, getPredictorsFromGw, getSiteContext, type FeedItem } from '@/lib/data';
 import { CHAMPION_CLOSE_GW, CHAMPION_EARLY_GW, POINTS } from '@/lib/points';
 import { pageMeta } from '@/lib/seo';
 import { leagueDisplayName, timeLeft } from '@/lib/format';
@@ -13,8 +13,8 @@ export const metadata: Metadata = pageMeta('Прогноз',
   'Прогнозы синдиката FPL: топ-5 дерби каждого тура и кто станет чемпионом каждой из 9 лиг. Лучшие прогнозисты сезона.', '/forecast');
 
 export default async function ForecastPage() {
-  const [ctx, f, predictors] = await Promise.all([
-    getSiteContext(), getForecast(CHAMPION_EARLY_GW, CHAMPION_CLOSE_GW), getPredictors(10),
+  const [ctx, f, predictors, predictorsFromGw] = await Promise.all([
+    getSiteContext(), getForecast(CHAMPION_EARLY_GW, CHAMPION_CLOSE_GW), getPredictors(10), getPredictorsFromGw(),
   ]);
   const now = Date.now();
   const rows = derbyRows(f.derbies);
@@ -63,7 +63,7 @@ export default async function ForecastPage() {
           )}
         </section>
 
-        <Predictors rows={predictors} />
+        <Predictors rows={predictors} fromGw={predictorsFromGw} />
       </main>
     </>
   );

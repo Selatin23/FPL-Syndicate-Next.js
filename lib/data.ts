@@ -421,6 +421,21 @@ export async function getPredictors(limit = 10): Promise<PredictorRow[]> {
   });
 }
 
+/**
+ * С какого тура считается рейтинг прогнозистов: первый тур текущего сезона,
+ * дедлайн которого позже точки отсчёта. null — рейтинг не обнулялся.
+ */
+export async function getPredictorsFromGw(): Promise<number | null> {
+  const ctx = await getSiteContext();
+  if (!ctx.season) return null;
+  const src = await getSource();
+  const [start] = await optionalRows(src, { table: 'prediction_rating_start', limit: 1 });
+  if (!start) return null;
+  const from = Date.parse(start.started_at);
+  const gws = await src.rows({ table: 'gameweeks', where: [['eq', 'season_id', ctx.season.id]], order: [['gw', 'asc']] });
+  return gws.find((g) => g.deadline_at !== null && Date.parse(g.deadline_at) > from)?.gw ?? null;
+}
+
 /** Дерби последнего анонсированного тура — на них делают прогнозы. */
 export async function getLatestDerbies(): Promise<FeedItem[]> {
   const ctx = await getSiteContext();
