@@ -562,12 +562,16 @@ def build_topics(desk: Desk) -> list[Topic]:
 # ---------------------------------------------------------------------------
 
 def _jitter(key: str) -> float:
-    return int(hashlib.sha1(key.encode()).hexdigest()[:4], 16) / 0xFFFF * 1.5
+    return int(hashlib.sha1(key.encode()).hexdigest()[:4], 16) / 0xFFFF * 0.6
 
 
 def rank_topics(topics: list[Topic], *, this_cycle: list[dict], history: list[dict],
-                rejected: set[str], all_leagues: list[str]) -> list[Topic]:
-    """this_cycle / history — payload'ы уже опубликованных колонок: topic, league_slug, entries."""
+                rejected: set[str], all_leagues: list[str], per_gw: int = PER_GW) -> list[Topic]:
+    """this_cycle / history — payload'ы уже опубликованных колонок: topic, league_slug, entries.
+
+    Структура тура: сначала разборы сыгранного, последняя колонка — прогноз на
+    следующий тур (если есть интересный матч). При 1–2 колонках за тур — без прогноза."""
+    last_slot = per_gw >= 3 and len(this_cycle) == per_gw - 1
     used_types = {h.get("topic") for h in this_cycle}
     used_leagues = {h.get("league_slug") for h in this_cycle if h.get("league_slug")}
     used_keys = {h.get("topic_key") for h in this_cycle} | {h.get("topic_key") for h in history}
@@ -584,7 +588,9 @@ def rank_topics(topics: list[Topic], *, this_cycle: list[dict], history: list[di
             continue
         if t.entries and t.entries[0] in recent_entries:
             continue
-        s = t.score + _jitter(t.key) - 1.5 * type_recent[t.type]
+        if t.type == "preview" and not last_slot:
+            continue
+        s = t.score + _jitter(t.key) - 1.5 * type_recent[t.type] + (6 if t.type == "preview" else 0)
         if t.league_slug and most:
             s += 2.0 * (most - league_count[t.league_slug]) / most  # давно не писали — бонус
         ranked.append((s, t))
@@ -851,7 +857,7 @@ def run(db: Supabase, desk: Desk, *, api_key: str | None, model: str | None, now
 
     topics = rank_topics(build_topics(desk), this_cycle=[meta(h) for h in this_cycle],
                          history=[meta(h) for h in history], rejected=rejected,
-                         all_leagues=list(desk.league_names))
+                         all_leagues=list(desk.league_names), per_gw=per_gw)
     if not topics:
         return {"journalist": f"GW{desk.gw}: нет подходящих тем"}
     recent = [h.get("title") or "" for h in history[:8]]
@@ -895,7 +901,7 @@ def _dry_run(desk: Desk, topics: list[Topic], *, this_cycle: list[dict], per_gw:
     chosen = list(this_cycle)
     while len(picks) + len(this_cycle) < per_gw:
         ranked = rank_topics(topics, this_cycle=chosen, history=chosen, rejected=set(),
-                             all_leagues=list(desk.league_names))
+                             all_leagues=list(desk.league_names), per_gw=per_gw)
         if not ranked:
             break
         t = ranked[0]

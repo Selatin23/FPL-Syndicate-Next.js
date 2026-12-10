@@ -86,8 +86,19 @@ def test_league_bonus_prefers_forgotten_league():
     desk = make_desk()
     topics = [t for t in J.build_topics(desk) if t.type == "preview"]
     hist = [{"topic": "upset", "league_slug": "a-1", "entries": []}] * 6
-    ranked = J.rank_topics(topics, this_cycle=[], history=hist, rejected=set(), all_leagues=["a-1", "d"])
+    two = [{"topic": "x", "topic_key": "x"}, {"topic": "y", "topic_key": "y"}]
+    ranked = J.rank_topics(topics, this_cycle=two, history=hist, rejected=set(), all_leagues=["a-1", "d"])
     assert ranked[0].league_slug == "d"
+
+
+def test_preview_only_in_last_slot():
+    desk = make_desk()
+    topics = J.build_topics(desk)
+    first = J.rank_topics(topics, this_cycle=[], history=[], rejected=set(), all_leagues=["a-1", "d"])
+    assert first and all(t.type != "preview" for t in first)
+    two = [{"topic": "x", "topic_key": "x"}, {"topic": "y", "topic_key": "y"}]
+    last = J.rank_topics(topics, this_cycle=two, history=[], rejected=set(), all_leagues=["a-1", "d"])
+    assert last[0].type == "preview"
 
 
 def _topic():
