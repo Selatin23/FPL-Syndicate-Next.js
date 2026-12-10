@@ -10,6 +10,7 @@
 | Итоги тура (112 очков, средний, капитан) | `feed_posts` kind=`gw_summary`, цифры в `payload` |
 | Разгром тура H2H | `feed_posts` kind=`h2h_rout` |
 | Новый лидер лиги | `feed_posts` kind=`league_leader` |
+| Колонка AI-обозревателя (заголовок, текст, «Мнение обозревателя») | `feed_posts` kind=`journalist`, рубрика/прогноз/герои в `payload`; журнал редакции — `journalist_log` (только cron) |
 | «Игра в кальмара» (в живых, банк) | `feed_posts` kind=`squid_update` / `squid_winner` + `squid_cycles` |
 | Пресс-конференция / «Ждём ответа · осталось N ч» | `feed_posts` kind=`press_conference` → `press_conferences` (status, answer_deadline) → `press_questions` |
 | Кружки лиг сверху | `leagues` |

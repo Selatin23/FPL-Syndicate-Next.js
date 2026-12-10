@@ -274,7 +274,7 @@ def topics_table(desk: Desk) -> list[Topic]:
                 score=3 + (7 - min(gap, 7)) * 0.8 + (2.5 if changed else 0) + (10 - tier) / 6,
                 angle=("Смена лидера в лиге. " if changed else "") +
                       "Плотная борьба наверху: кто в лучшей форме, у кого сложнее следующий соперник.",
-                facts={"gw": desk.gw, **_league(desk, slug), "leader_changed": changed,
+                facts={"gw": desk.gw, "next_gw": desk.gw + 1, **_league(desk, slug), "leader_changed": changed,
                        "gap_first_to_third_league_points": gap, "top": rows},
                 entries=[s.entry_id for s in top[:3]], league_slug=slug,
                 highlights=[{"label": "Отрыв 1-го от 3-го", "value": str(gap)}]))
@@ -293,7 +293,7 @@ def topics_table(desk: Desk) -> list[Topic]:
                 key=f"bottom:{slug}:{desk.gw}", type="bottom",
                 score=2.5 + (5 - bgap) * 0.6 + tier / 6,
                 angle="Плотная группа внизу таблицы: кто выкарабкивается, кто увязает. Без слов о вылете — только места.",
-                facts={"gw": desk.gw, **_league(desk, slug), "gap_inside_bottom_four_league_points": bgap,
+                facts={"gw": desk.gw, "next_gw": desk.gw + 1, **_league(desk, slug), "gap_inside_bottom_four_league_points": bgap,
                        "bottom": rows},
                 entries=[s.entry_id for s in bottom[::-1][:3]], league_slug=slug,
                 highlights=[{"label": "Разрыв в низу", "value": str(bgap)}]))
