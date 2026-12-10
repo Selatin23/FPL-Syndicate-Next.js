@@ -855,7 +855,8 @@ def run(db: Supabase, desk: Desk, *, api_key: str | None, model: str | None, now
         return {"topic": p.get("topic"), "topic_key": p.get("topic_key"), "league_slug": h.get("league_slug"),
                 "entries": p.get("entries") or []}
 
-    topics = rank_topics(build_topics(desk), this_cycle=[meta(h) for h in this_cycle],
+    candidates = build_topics(desk)
+    topics = rank_topics(candidates, this_cycle=[meta(h) for h in this_cycle],
                          history=[meta(h) for h in history], rejected=rejected,
                          all_leagues=list(desk.league_names), per_gw=per_gw)
     if not topics:
@@ -863,7 +864,7 @@ def run(db: Supabase, desk: Desk, *, api_key: str | None, model: str | None, now
     recent = [h.get("title") or "" for h in history[:8]]
 
     if db.dry_run:
-        return _dry_run(desk, topics, this_cycle=[meta(h) for h in this_cycle], per_gw=per_gw,
+        return _dry_run(desk, candidates, this_cycle=[meta(h) for h in this_cycle], per_gw=per_gw,
                         llm=llm or (Gemini(api_key, model) if api_key else None), recent=recent)
 
     llm = llm or Gemini(api_key or "", model)
