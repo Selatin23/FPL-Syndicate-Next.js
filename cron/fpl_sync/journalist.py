@@ -17,7 +17,7 @@
 
 Публикуется не больше одной колонки за прогон синка, между колонками —
 GAP_HOURS, всего PER_GW за тур, и только в последние сутки перед дедлайном
-следующего тура (PUBLISH_BEFORE_DEADLINE_HOURS), вместе с анонсом тура. Без GEMINI_API_KEY шаг тихо пропускается.
+следующего тура (PUBLISH_BEFORE_DEADLINE_HOURS). Без GEMINI_API_KEY шаг тихо пропускается.
 """
 
 from __future__ import annotations
