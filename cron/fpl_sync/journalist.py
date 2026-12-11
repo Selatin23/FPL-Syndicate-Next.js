@@ -16,8 +16,8 @@
 4. Прогноз живёт в отдельном поле forecast и на сайте подписан как мнение.
 
 Публикуется не больше одной колонки за прогон синка, между колонками —
-GAP_HOURS, всего PER_GW за тур, и только пока не наступил дедлайн следующего
-тура (иначе разбор устарел). Без GEMINI_API_KEY шаг тихо пропускается.
+GAP_HOURS, всего PER_GW за тур, и только в последние сутки перед дедлайном
+следующего тура (PUBLISH_BEFORE_DEADLINE_HOURS). Без GEMINI_API_KEY шаг тихо пропускается.
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from .compute import Match, Standing
-from .constants import CHIP_LABELS
+from .constants import CHIP_LABELS, PUBLISH_BEFORE_DEADLINE_HOURS
 from .feed import ManagerInfo, hot_matches
 from .llm import Gemini, LLMError, LLMQuotaError
 from .supabase_rest import Supabase, SupabaseError
@@ -830,6 +830,9 @@ def run(db: Supabase, desk: Desk, *, api_key: str | None, model: str | None, now
         return {"journalist": "нет закрытого тура"}
     if desk.next_deadline and now >= desk.next_deadline:
         return {"journalist": f"дедлайн GW{desk.gw + 1} прошёл, разбор GW{desk.gw} устарел"}
+    window = timedelta(hours=PUBLISH_BEFORE_DEADLINE_HOURS)
+    if desk.next_deadline and now < desk.next_deadline - window and not db.dry_run:
+        return {"journalist": f"колонки GW{desk.gw} выйдут за {PUBLISH_BEFORE_DEADLINE_HOURS} ч до дедлайна GW{desk.gw + 1}"}
 
     prefix = f"journalist:{desk.season_id}:{desk.gw}:"
     try:
