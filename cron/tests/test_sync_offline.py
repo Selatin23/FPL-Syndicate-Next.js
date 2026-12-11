@@ -36,6 +36,9 @@ def _fake_world(monkeypatch):
     })
     monkeypatch.setattr(fpl, "entry_picks", lambda e, gw: {"picks": [{"element": 1 if e % 3 else 2, "is_captain": True}]})
 
+    monkeypatch.setattr(fpl, "event_live", lambda gw: {1: 12, 2: 3})
+    monkeypatch.setattr(fpl, "entry_transfers", lambda e: [])
+
     def h2h(league_id):
         return [{"gw": gw, "a": a, "b": b,
                  "pa": pts[a].get(gw), "pb": pts[b].get(gw)}
@@ -66,6 +69,8 @@ def test_full_sync_dry_run(monkeypatch):
 
     assert errors == []
     assert summary["season"] == "2026-27" and summary["last_checked_gw"] == GWS_DONE
+    # AI-обозреватель в DRY_RUN без ключа только подбирает темы и ничего не пишет
+    assert summary["journalist_topics"] and "journalist_log" not in captured
     assert len(captured["managers"]) == len(ids)
     assert len(captured["season_entries"]) == len(ids)
     assert len(captured["gw_scores"]) == len(ids) * GWS_DONE

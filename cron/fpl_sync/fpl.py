@@ -84,6 +84,11 @@ def entry_picks(entry_id: int, gw: int) -> dict:
     return get_json(f"entry/{entry_id}/event/{gw}/picks/")
 
 
+def entry_transfers(entry_id: int) -> list[dict]:
+    """Все трансферы команды за сезон: element_in, element_out, event."""
+    return get_json(f"entry/{entry_id}/transfers/")
+
+
 def event_live(gw: int) -> dict[int, int]:
     """Live-очки футболистов в туре: {id футболиста: очки}. FPL обновляет их по ходу матчей."""
     data = get_json(f"event/{gw}/live/")

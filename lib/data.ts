@@ -69,7 +69,7 @@ export const FEED_FILTERS: { id: FeedFilter; label: string; kinds?: FeedKind[] }
   { id: 'all', label: 'Все' },
   { id: 'preview', label: 'Анонсы', kinds: ['gw_preview', 'derby'] },
   { id: 'community', label: 'Посты менеджеров', kinds: ['manager_post'] },
-  { id: 'results', label: 'Итоги тура', kinds: ['gw_live', 'gw_summary', 'h2h_rout', 'league_leader'] },
+  { id: 'results', label: 'Итоги тура', kinds: ['gw_live', 'gw_summary', 'h2h_rout', 'league_leader', 'journalist'] },
   { id: 'press', label: 'Пресс-конференции', kinds: ['press_conference'] },
   { id: 'squid', label: 'Кальмар', kinds: ['squid_update', 'squid_winner'] },
 ];
@@ -103,6 +103,8 @@ async function hydrate(posts: FeedPost[], leagues: League[]): Promise<FeedItem[]
   for (const p of posts) {
     ids.push(p.entry_id, num(p.payload.winner), num(p.payload.loser), num(p.payload.leader), num(p.payload.previous_leader));
     if (Array.isArray(p.payload.alive_ids)) ids.push(...p.payload.alive_ids.map(num));
+    // Колонка обозревателя: entries — о ком она
+    if (Array.isArray(p.payload.entries)) ids.push(...p.payload.entries.map(num));
     // Анонс тура и дерби: { a: { entry_id }, b: { entry_id } }, matches: [{ a, b }], in_form;
     // live-пост: top: [{ entry_id }], bottom, derbies: [{ a, b }]
     const sides = [p.payload.a, p.payload.b, p.payload.in_form, p.payload.bottom,

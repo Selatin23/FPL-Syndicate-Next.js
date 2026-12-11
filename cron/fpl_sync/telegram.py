@@ -53,12 +53,13 @@ TIMEOUT = 40                          # Telegram сам скачивает ка�
 EMOJI = {
     "gw_summary": "🏁", "h2h_rout": "💥", "league_leader": "👑", "squid_update": "🦑",
     "squid_winner": "🦑", "press_conference": "🎙", "announcement": "📣", "manager_post": "✍️",
-    "gw_preview": "📅", "derby": "⚔️", "gw_live": "🔴",
+    "gw_preview": "📅", "derby": "⚔️", "gw_live": "🔴", "journalist": "🖋",
 }
 HASHTAG = {
     "gw_summary": "итоги", "h2h_rout": "разгром", "league_leader": "лидер", "squid_update": "кальмар",
     "squid_winner": "кальмар", "press_conference": "пресс", "announcement": "объявление",
     "manager_post": "менеджеры", "gw_preview": "анонс", "derby": "дерби", "gw_live": "live",
+    "journalist": "колонка",
 }
 VOTE_KINDS = ("gw_preview", "derby")
 
@@ -148,6 +149,19 @@ def caption(post: dict, *, managers: dict[int, dict] | None = None,
         if p.get("avg") is not None:
             lines.append("")
             add(f"Средний балл синдиката: {p['avg']}")
+    elif kind == "journalist":
+        # Заголовок колонки — сам заголовок; прогноз отдельно и подписан как мнение
+        add(f"{p.get('rubric') or 'Колонка'} · {p.get('author') or 'обозреватель'}", lambda t: f"<i>{esc(t)}</i>")
+        lines.append("")
+        forecast = p.get("forecast") or ""
+        if forecast:
+            budget -= min(len(forecast), 300) + 40  # прогноз важнее хвоста текста
+        for para in (post.get("body") or "").split("\n\n"):
+            add(para)
+        if forecast:
+            budget += min(len(forecast), 300) + 40
+            lines.append("")
+            add(f"Мнение обозревателя: {forecast}", lambda t: f"<i>{esc(t)}</i>")
     elif kind == "gw_preview":
         add(post.get("body") or "")
         matches = [x for x in (p.get("matches") or []) if isinstance(x, dict)]

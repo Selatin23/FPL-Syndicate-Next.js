@@ -22,6 +22,7 @@ from .feed import (
     DERBIES_PER_GW, LiveDerby, ManagerInfo, build_gw_feed, build_live_post, build_preview_feed,
     fixture_progress, hot_matches, live_key,
 )
+from . import journalist
 from .push import notify as push_notify
 from .telegram import publish as telegram_publish
 from .roster import load_roster_source
@@ -415,6 +416,34 @@ def _sync(cfg, db: Supabase, errors: list[str]) -> dict:
     except Exception as exc:  # noqa: BLE001 — например, миграция 20261203170000 ещё не применена
         errors.append(f"live-пост GW{current}: {exc}")
 
+    # AI-обозреватель: 2–3 колонки за закрытый тур, по одной за прогон. Без ключа Gemini — пропуск.
+    columns: dict = {}
+    if last_checked and (cfg.gemini_api_key or cfg.dry_run):
+        try:
+            nd = next((e.get("deadline_time") for e in events if e["id"] == last_checked + 1), None)
+            desk = journalist.Desk(
+                season_id=season_id, gw=last_checked, managers=managers,
+                league_names={s: n for n, s, _ in LEAGUES},
+                league_tier={s: LEAGUE_BY_NAME[n][2] for n, s, _ in LEAGUES},
+                points=points, hist=hist_rows,
+                chips={e: {c["event"]: c["name"] for c in histories[e].get("chips", []) or []
+                           if c.get("event") and c.get("name")} for e in ids},
+                matches=matches_by_league, table_now=standings_at(last_checked),
+                table_prev=standings_at(last_checked - 1),
+                captains={e: cap for (e, gw), cap in captains.items() if gw == last_checked},
+                elements=elements,
+                next_deadline=datetime.fromisoformat(nd.replace("Z", "+00:00")) if nd else None,
+                fetch_live=fpl.event_live, fetch_transfers=fpl.entry_transfers,
+            )
+            columns = journalist.run(db, desk, api_key=cfg.gemini_api_key, model=cfg.gemini_model,
+                                     per_gw=cfg.journalist_per_gw)
+        except Exception as exc:  # noqa: BLE001 — колонка не должна ронять синк
+            log.exception("AI-обозреватель упал")
+            msg = f"journalist: {type(exc).__name__}: {exc}"
+            if "feed_posts_kind_check" in str(exc):
+                msg += " (примените миграцию 20261210180000_journalist.sql)"
+            errors.append(msg[:300])
+
     # Просроченные пресс-конференции без ответа
     db.update("press_conferences", {"status": "eq.open", "answer_deadline": f"lt.{_now()}"}, {"status": "expired"})
 
@@ -453,7 +482,7 @@ def _sync(cfg, db: Supabase, errors: list[str]) -> dict:
         log.exception("Telegram упал")
         errors.append(f"telegram: {type(exc).__name__}: {exc}")
 
-    return {**pushed, **telegram, "season": season_id, "current_gw": current, "last_checked_gw": last_checked,
+    return {**pushed, **telegram, **columns, "season": season_id, "current_gw": current, "last_checked_gw": last_checked,
             "teams_loaded": len(ids), "teams_in_roster": len(roster.entry_ids),
             "predictions_settled": settled, "champions_settled": champions_settled}
 
