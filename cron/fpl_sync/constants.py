@@ -32,6 +32,10 @@ SQUID_BANK_PER_GW = 1500
 
 FORM_LENGTH = 5
 
+# Анонс тура, дерби и колонки обозревателя выходят за столько до дедлайна следующего тура
+# (решение 11.12.2026: не сразу после закрытия тура, а накануне).
+PUBLISH_BEFORE_DEADLINE_HOURS = 24
+
 CHIP_LABELS = {
     "wildcard": "Wildcard",
     "freehit": "Free Hit",

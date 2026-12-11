@@ -49,7 +49,7 @@ def make_desk() -> J.Desk:
         table_prev={"a-1": table("a-1", a, GW - 1), "d": table("d", b, GW - 1)},
         captains={e: ("Rare" if e == 7 else "Haaland") for e in a + b},
         elements={1: "Haaland", 2: "Rare", 3: "Saka", 4: "Palmer"},
-        next_deadline=NOW + timedelta(days=2),
+        next_deadline=NOW + timedelta(hours=20),
         fetch_live=lambda gw: {1: 2, 2: 15, 3: 9, 4: 1},
         fetch_transfers=lambda e: [{"event": GW, "element_in": 3, "element_out": 4}],
     )
@@ -201,6 +201,9 @@ def test_run_respects_limit_gap_and_deadline():
     late = NOW + timedelta(days=3)
     assert "устарел" in J.run(FakeDB(), desk, api_key="k", model=None, now=late, llm=FakeLLM([]))["journalist"]
     assert J.run(FakeDB(), desk, api_key=None, model=None, now=NOW) == {}
+    # Раньше чем за сутки до дедлайна колонки не выходят
+    early = desk.next_deadline - timedelta(hours=30)
+    assert "за 24 ч" in J.run(FakeDB(), desk, api_key="k", model=None, now=early, llm=FakeLLM([]))["journalist"]
 
 
 def test_rejected_topic_is_logged_and_next_tried(monkeypatch):

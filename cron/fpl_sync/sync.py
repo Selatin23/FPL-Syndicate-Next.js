@@ -17,7 +17,7 @@ from .compute import (
     synthetic_matches,
 )
 from .config import load_config
-from .constants import LEAGUE_BY_NAME, LEAGUES, PRIZE_LEAGUE, TOTAL_GWS
+from .constants import LEAGUE_BY_NAME, LEAGUES, PRIZE_LEAGUE, PUBLISH_BEFORE_DEADLINE_HOURS, TOTAL_GWS
 from .feed import (
     DERBIES_PER_GW, LiveDerby, ManagerInfo, build_gw_feed, build_live_post, build_preview_feed,
     fixture_progress, hot_matches, live_key,
@@ -390,8 +390,7 @@ def _sync(cfg, db: Supabase, errors: list[str]) -> dict:
         gw_next = nxt["id"]
         deadline_dt = datetime.fromisoformat(nxt["deadline_time"].replace("Z", "+00:00"))
         now = datetime.now(timezone.utc)
-        prev_closed = current == 0 or last_checked >= current
-        if now < deadline_dt and (prev_closed or deadline_dt - now < timedelta(hours=24)):
+        if now < deadline_dt and deadline_dt - now < timedelta(hours=PUBLISH_BEFORE_DEADLINE_HOURS):
             recent = {e: sum(p for g, p in points[e].items() if current - 3 < g <= current) for e in ids}
             previews = build_preview_feed(
                 season_id=season_id, gw=gw_next, deadline=nxt["deadline_time"], managers=managers,
