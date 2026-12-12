@@ -1,10 +1,10 @@
 // Картинки к посту менеджера. Без 'server-only': лимиты нужны и форме в браузере.
 
-/** До 3 картинок в посте, каждая до 5 МБ (лимит продублирован в бакете post-images). */
+/** До 3 картинок в посте, каждая до 1 МБ (в сумме до 3 МБ; лимит продублирован в бакете post-images). */
 export const POST_IMAGES = {
   max: 3,
-  bytes: 5 * 1024 * 1024,
-  /** Тип из браузера → расширение файла в Storage. Содержимое потом сверяется по первым байтам. */
+  bytes: 1024 * 1024,
+  /** Типы, которые принимает форма. Содержимое на сервере всё равно сверяется по первым байтам. */
   types: { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' } as Record<string, string>,
 };
 export const POST_IMAGES_ACCEPT = Object.keys(POST_IMAGES.types).join(',');

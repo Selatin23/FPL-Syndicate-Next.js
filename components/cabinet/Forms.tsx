@@ -1,7 +1,7 @@
 'use client';
 
 import { useActionState, useEffect, useRef, useState, useTransition } from 'react';
-import { answerQuestion, callPrematchConference, createPost, login, planPostImages, saveBio, type FormState } from '@/app/cabinet/actions';
+import { answerQuestion, callPrematchConference, createPost, login, saveBio, type FormState } from '@/app/cabinet/actions';
 import { POST_IMAGES, POST_IMAGES_ACCEPT } from '@/lib/cabinet/images';
 
 const initial: FormState = {};
@@ -126,7 +126,6 @@ export function PostForm({ categories }: { categories: readonly string[] }) {
   const [body, setBody] = useState('');
   const [picked, setPicked] = useState<Picked[]>([]);
   const [local, setLocal] = useState<FormState>({});
-  const [uploading, setUploading] = useState(false);
   const [, startTransition] = useTransition();
   const formRef = useRef<HTMLFormElement>(null);
   const pickedRef = useRef(picked);
@@ -152,7 +151,7 @@ export function PostForm({ categories }: { categories: readonly string[] }) {
     const big = list.find((f) => f.size > POST_IMAGES.bytes);
     const ok = list.filter((f) => POST_IMAGES.types[f.type] && f.size <= POST_IMAGES.bytes);
     if (bad) setLocal({ error: 'Подходят только PNG, JPG, WEBP или GIF.' });
-    else if (big) setLocal({ error: `«${big.name}» больше 5 МБ — сожмите её или сделайте скриншот поменьше.` });
+    else if (big) setLocal({ error: `«${big.name}» больше 1 МБ — сожмите её или сделайте скриншот поменьше.` });
     else if (ok.length > room) setLocal({ error: `Не больше ${POST_IMAGES.max} картинок в посте.` });
     setPicked((cur) => [...cur, ...ok.slice(0, room).map((file) => ({ file, url: URL.createObjectURL(file) }))]);
   };
@@ -162,42 +161,17 @@ export function PostForm({ categories }: { categories: readonly string[] }) {
     return cur.filter((_, j) => j !== i);
   });
 
-  const submit = async (e: React.FormEvent<HTMLFormElement>) => {
+  const submit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (uploading || busy) return;
+    if (busy) return;
     setLocal({});
     const fd = new FormData(e.currentTarget);
     fd.delete('image');
-    if (picked.length) {
-      setUploading(true);
-      try {
-        const plan = await planPostImages(picked.map((p) => p.file.type));
-        if ('error' in plan) { setLocal({ error: plan.error }); return; }
-        if ('inline' in plan) {
-          picked.forEach((p) => fd.append('image', p.file));
-        } else {
-          // Файлы идут прямо в Supabase Storage, параллельно
-          await Promise.all(plan.targets.map(async (t, i) => {
-            const f = picked[i].file;
-            const res = await fetch(t.url, {
-              method: 'PUT', body: f,
-              headers: { 'content-type': f.type, 'x-upsert': 'false', 'cache-control': 'max-age=31536000' },
-            });
-            if (!res.ok) throw new Error(String(res.status));
-          }));
-          fd.set('image_paths', JSON.stringify(plan.targets.map((t) => t.path)));
-        }
-      } catch {
-        setLocal({ error: 'Картинки не загрузились — проверьте интернет и попробуйте ещё раз.' });
-        return;
-      } finally {
-        setUploading(false);
-      }
-    }
+    picked.forEach((p) => fd.append('image', p.file));
     startTransition(() => action(fd));
   };
 
-  const pending = uploading || busy;
+  const pending = busy;
   return (
     <form onSubmit={submit} ref={formRef} className="form form-tight">
       <fieldset className="seg">
@@ -232,10 +206,10 @@ export function PostForm({ categories }: { categories: readonly string[] }) {
           </label>
         ) : <span className="meta">{POST_IMAGES.max}/{POST_IMAGES.max} картинки</span>}
         <button className="btn btn-primary btn-inline" disabled={pending || (!body.trim() && !picked.length)}>
-          {uploading ? 'Загружаю…' : busy ? 'Публикую…' : 'Опубликовать'}
+          {busy ? 'Публикую…' : 'Опубликовать'}
         </button>
       </div>
-      <span className="meta">До 1000 символов и до 3 картинок по 5 МБ. Не больше 3 постов в день, за каждый +1 очко.</span>
+      <span className="meta">До 1000 символов и до 3 картинок по 1 МБ. Не больше 3 постов в день, за каждый +1 очко.</span>
       <Status state={local.error ? local : state} />
     </form>
   );

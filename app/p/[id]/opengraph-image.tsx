@@ -35,7 +35,7 @@ async function loadAssets() {
   };
 }
 
-/** Картинка к посту менеджера: берём только https PNG/JPEG до 5 МБ, иначе без неё. */
+/** Картинка к посту менеджера: берём только https PNG/JPEG до 4 МБ, иначе без неё. */
 async function postImage(url: string): Promise<string | null> {
   if (!/^https:\/\//.test(url)) return null;
   try {
@@ -43,7 +43,7 @@ async function postImage(url: string): Promise<string | null> {
     const type = res.headers.get('content-type') ?? '';
     if (!res.ok || !/^image\/(png|jpeg)$/.test(type)) return null;
     const buf = Buffer.from(await res.arrayBuffer());
-    return buf.length > 5 * 1024 * 1024 ? null : `data:${type};base64,${buf.toString('base64')}`;
+    return buf.length > 4_000_000 ? null : `data:${type};base64,${buf.toString('base64')}`;
   } catch {
     return null;
   }

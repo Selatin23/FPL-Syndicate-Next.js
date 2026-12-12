@@ -1,11 +1,9 @@
 -- ---------------------------------------------------------------------------
--- Пост в ленту: до 3 картинок, каждая до 5 МБ.
+-- Пост в ленту: до 3 картинок, каждая до 1 МБ (в сумме до 3 МБ).
 --
--- 1. Бакет post-images: лимит файла 1 МБ → 5 МБ, те же PNG/JPEG/WEBP/GIF.
---    Загрузка по-прежнему только через сервер сайта: он выдаёт одноразовую
---    подписанную ссылку на конкретный путь <entry_id>/<uuid>.<ext>, браузер
---    кладёт файл напрямую в Storage (минуя лимит Vercel 4,5 МБ на запрос),
---    потом сервер проверяет первые байты файла и публикует пост.
+-- 1. Бакет post-images: лимит файла 1 МБ (как и было), те же PNG/JPEG/WEBP/GIF.
+--    Повторяем настройку здесь, чтобы лимит был явно закреплён рядом с этим
+--    изменением. Загружает по-прежнему только сервер сайта (service_role).
 --
 -- 2. Картинки поста лежат в feed_posts.payload.images (массив ссылок, до 3).
 --    payload.image_url остаётся и равен первой картинке — старые посты и
@@ -22,7 +20,7 @@ begin
         return;
     end if;
     insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-    values ('post-images', 'post-images', true, 5242880,
+    values ('post-images', 'post-images', true, 1048576,
             array['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
     on conflict (id) do update
         set public = true,

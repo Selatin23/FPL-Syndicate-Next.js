@@ -6,7 +6,6 @@ import { mockDb } from '../mock';
 import type { FeedPost, Manager, PointsEntry, PointsTotals, PostComment, PressConference, PressQuestion } from '../types';
 import { almatyDayStart, POINTS } from '../points';
 import { adminClient } from './admin';
-import { sniffImage } from './images';
 
 // Всё, что кабинет читает и пишет в обход публичного anon-ключа.
 // live — Supabase секретным ключом (только сервер); demo — память процесса
@@ -28,12 +27,6 @@ export interface NewPost {
   /** Ссылки на картинки поста (до 3), в порядке показа. */
   imageUrls: string[];
   authorName: string;
-}
-
-/** Куда браузер кладёт картинку напрямую в Storage: путь и одноразовая подписанная ссылка. */
-export interface UploadTarget {
-  path: string;
-  url: string;
 }
 
 /** Пресс-конференция, которую менеджер созвал сам (перед матчем тура). */
@@ -91,13 +84,6 @@ export interface Store {
   postsSince(entryId: number, sinceIso: string): Promise<number>;
   createPost(entryId: number, post: NewPost): Promise<string>;
   uploadImage(entryId: number, bytes: Uint8Array, mime: string, ext: string): Promise<string>;
-  /**
-   * Подписанные ссылки для загрузки картинок прямо из браузера (минуя лимит Vercel на тело запроса).
-   * null — хранилища нет (демо), картинки идут в самой форме.
-   */
-  uploadTargets(entryId: number, exts: string[]): Promise<UploadTarget[] | null>;
-  /** Проверить загруженный браузером файл по первым байтам. Ссылка на него или null (тогда файл удалён). */
-  verifyUpload(entryId: number, path: string): Promise<string | null>;
   toggleLike(postId: string, entryId: number): Promise<{ liked: boolean; likes: number } | null>;
   likedAmong(entryId: number, postIds: string[]): Promise<string[]>;
   /** Голос в опросе поста (дерби тура). voter: 'm:<entry_id>' или 'g:<hmac>'. */
@@ -117,9 +103,6 @@ export interface Store {
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-/** Путь картинки, выданный uploadTargets: <entry_id>/<uuid>.<ext>. */
-const UPLOAD_PATH = /^\d{1,12}\/[0-9a-f-]{36}\.(png|jpg|webp|gif)$/;
 
 /** payload поста менеджера. image_url — первая картинка, для старого кода и старых постов. */
 function postPayload(p: NewPost) {
@@ -240,29 +223,6 @@ function liveStore(sb: SupabaseClient): Store {
       const up = await sb.storage.from('post-images').upload(path, bytes, { contentType: mime, upsert: false });
       if (up.error) throw new Error(`Storage: ${up.error.message}`);
       return sb.storage.from('post-images').getPublicUrl(path).data.publicUrl;
-    },
-    async uploadTargets(entryId, exts) {
-      return Promise.all(exts.map(async (ext) => {
-        const path = `${entryId}/${randomUUID()}.${ext}`;
-        const res = await sb.storage.from('post-images').createSignedUploadUrl(path);
-        if (res.error) throw new Error(`Storage: ${res.error.message}`);
-        return { path, url: res.data.signedUrl };
-      }));
-    },
-    async verifyUpload(entryId, path) {
-      if (!UPLOAD_PATH.test(path) || !path.startsWith(`${entryId}/`)) return null;
-      const bucket = sb.storage.from('post-images');
-      const url = bucket.getPublicUrl(path).data.publicUrl;
-      let head: Uint8Array | null = null;
-      try {
-        const res = await fetch(url, { headers: { Range: 'bytes=0-31' }, cache: 'no-store', signal: AbortSignal.timeout(5000) });
-        if (res.ok) head = new Uint8Array(await res.arrayBuffer()).slice(0, 32);
-      } catch { /* нет файла или Storage не ответил */ }
-      const kind = head ? sniffImage(head) : null;
-      // Расширение в пути выбрано по типу из браузера — содержимое должно ему соответствовать
-      if (kind && path.endsWith(`.${kind.ext}`)) return url;
-      await bucket.remove([path]).catch(() => undefined);
-      return null;
     },
     async toggleLike(postId, entryId) {
       const res = await sb.rpc('cabinet_toggle_like', { p_post_id: postId, p_entry_id: entryId });
@@ -523,12 +483,6 @@ function demoStore(): Store {
     },
     async uploadImage(_entryId, bytes, mime) {
       return `data:${mime};base64,${Buffer.from(bytes).toString('base64')}`;
-    },
-    async uploadTargets() {
-      return null;
-    },
-    async verifyUpload() {
-      return null;
     },
     async toggleLike(postId, entryId) {
       const post = db().feed_posts.find((p) => p.id === postId);
