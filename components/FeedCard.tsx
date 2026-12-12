@@ -10,6 +10,7 @@ import { PressChat } from './PressChat';
 import { ShareButton } from './ShareButton';
 import { LikeButton } from './LikeButton';
 import { PostActions } from './PostActions';
+import { ModerationBar } from './ModerationBar';
 import { shareText } from '@/lib/postShare';
 
 /** Сторона матча в анонсе: { entry_id, team, manager, position, h2h_points, form }. */
@@ -537,6 +538,8 @@ function Actions({ item, tag }: { item: FeedItem; tag?: string }) {
       <PostActions postId={post.id} count={post.comments_count}
         like={<LikeButton postId={post.id} count={post.likes_count} />}
         share={<ShareButton path={`/p/${post.id}`} title={shareText(item).title} className="act act-end" />} />
+      <ModerationBar target={{ postId: post.id, kind: post.kind, title: post.title, body: post.body ?? '',
+        titleEditable: post.kind !== 'manager_post' }} />
     </>
   );
 }

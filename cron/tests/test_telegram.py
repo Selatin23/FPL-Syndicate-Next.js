@@ -198,6 +198,35 @@ def test_hidden_post_deleted_from_channel():
     assert db.row("p1")["status"] == "deleted"
 
 
+def test_moderator_edit_updates_channel_message_once():
+    p = post(1, "manager_post", entry_id=7, title="💬 Чат", body="Старый текст",
+             payload={"category": "💬 Чат"})
+    db = FakeDB([p], log=[{"post_id": "x", "status": "skipped"}],
+                managers=[{"entry_id": 7, "manager_name": "Иван", "team_name": "Лев"}])
+    bot = FakeBot()
+    run(db, bot)
+    db.row("p1")["sent_at"] = "2026-12-05T11:00:00+00:00"
+    run(db, bot)  # без правки сообщение не трогаем
+    assert [c[0] for c in bot.calls] == ["send"]
+    p["body"] = "Новый текст"
+    p["payload"] = {**p["payload"], "edited_at": "2026-12-05T11:30:00+00:00"}
+    out = run(db, bot)
+    edit = bot.calls[-1]
+    assert edit[0] == "edit" and edit[1] == 101 and "Новый текст" in edit[2] and "Иван (Лев)" in edit[2]
+    assert out["telegram_edited"] == 1
+    run(db, bot)  # версия запомнена — повторно не правим
+    assert len(bot.calls) == 2
+
+
+def test_edited_press_conference_is_not_rewritten():
+    p = post(1, "press_conference", payload={"edited_at": "2026-12-05T11:30:00+00:00"})
+    db = FakeDB([p], log=[{"post_id": "p1", "status": "sent", "message_id": 55, "version": "v",
+                           "kind": "press_conference", "sent_at": "2026-12-05T10:00:00+00:00"}])
+    bot = FakeBot()
+    run(db, bot)
+    assert bot.calls == []
+
+
 def test_rate_limit_leaves_post_for_next_run():
     db = FakeDB([post(1)], log=[{"post_id": "x", "status": "skipped"}])
     out = run(db, FakeBot(fail=TelegramError(429, "Too Many Requests", 30)))

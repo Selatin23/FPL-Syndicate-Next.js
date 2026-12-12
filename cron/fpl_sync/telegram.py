@@ -9,6 +9,7 @@
 * Пресс-конференция уходит в канал, когда менеджер ответил (или срок вышел
   и хотя бы на один вопрос есть ответ): пустые вопросы канал не засоряют.
 * Пост скрыли модерацией или удалили на сайте — бот удаляет его и в канале.
+* Пост поправил модератор (payload.edited_at) — бот правит сообщение в канале.
 * Telegram пускает в канал около 20 сообщений в минуту, поэтому за прогон
   уходит не больше MAX_PER_RUN постов с паузой; остальное — следующим синком.
 
@@ -194,6 +195,12 @@ def version_of(text: str, post: dict) -> str:
     return hashlib.sha1(raw.encode()).hexdigest()[:12]
 
 
+def is_edited(post: dict) -> bool:
+    """Пост правил модератор на сайте (payload.edited_at). Пресс-конференцию не трогаем:
+    её подпись собирается из ответов, а правка меняет только заголовок и текст карточки."""
+    return bool((post.get("payload") or {}).get("edited_at")) and post.get("kind") != "press_conference"
+
+
 def pick_new(candidates: list[dict], logged: set[str], first_run: bool) -> tuple[list[dict], list[dict]]:
     """(что отправить, что пометить пропущенным). candidates — готовые к отправке, по времени."""
     fresh = [c for c in candidates if c["id"] not in logged]
@@ -372,7 +379,7 @@ def publish(db: Supabase, token: str | None, chat_id: str | None, site: str,
 
 
 def _follow_up(ctx: Ctx, now: datetime, summary: dict) -> None:
-    """Уже отправленное: правим live-пост, удаляем скрытые и удалённые посты."""
+    """Уже отправленное: правим live-пост и правленые модератором, удаляем скрытые и удалённые."""
     rows = ctx.db.select("telegram_posts", {
         "select": "post_id,message_id,mode,version,kind", "status": "eq.sent", "chat_id": f"eq.{ctx.chat}",
         "sent_at": f"gte.{(now - WATCH).isoformat()}",
@@ -383,6 +390,13 @@ def _follow_up(ctx: Ctx, now: datetime, summary: dict) -> None:
     for part in _chunks([r["post_id"] for r in rows]):
         for p in ctx.db.select("feed_posts", {"select": POST_FIELDS, "id": _in(part)}):
             current[p["id"]] = p
+    # Правленые модератором посты: подпись пересобираем и правим сообщение, если текст изменился
+    edited_authors = sorted({str(p["entry_id"]) for p in current.values()
+                             if is_edited(p) and p.get("entry_id") and p["kind"] == "manager_post"})
+    managers = {
+        m["entry_id"]: m for m in ctx.db.select("managers", {
+            "select": "entry_id,manager_name,team_name", "entry_id": _in(edited_authors)})
+    } if edited_authors else {}
     for r in rows:
         post = current.get(r["post_id"])
         if post is None or post.get("is_hidden"):
@@ -392,9 +406,9 @@ def _follow_up(ctx: Ctx, now: datetime, summary: dict) -> None:
                           {"status": "deleted", "updated_at": now.isoformat()})
             summary["telegram_deleted"] += 1
             continue
-        if post["kind"] != "gw_live":
+        if post["kind"] != "gw_live" and not is_edited(post):
             continue
-        text = caption(post)
+        text = caption(post, managers=managers)
         version = version_of(text, post)
         if version == r.get("version"):
             continue
@@ -406,7 +420,7 @@ def _follow_up(ctx: Ctx, now: datetime, summary: dict) -> None:
         except TelegramError as exc:
             if exc.code == 429 or exc.fatal:
                 raise
-            log.warning("Telegram: live-пост не обновился: %s", exc)
+            log.warning("Telegram: пост %s не обновился: %s", post["id"], exc)
             if "not found" not in exc.description:
                 continue
             ctx.db.update("telegram_posts", ctx.key(post["id"]),
