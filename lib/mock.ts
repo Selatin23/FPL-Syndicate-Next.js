@@ -332,7 +332,7 @@ function build(now: number): Db {
           + `${lt} остаётся пожелать короткой памяти. Лучшие менеджеры синдиката умеют забывать плохие туры быстрее, чем их соперники успевают ими хвастаться.`,
         payload: {
           author: 'Арсен Угловой', rubric: 'Разгром тура', topic: 'demo', entries: [win, lose], ai: true,
-          highlights: [{ label: 'Счёт', value: `${wp}:${lp}` }, { label: 'Разница', value: `+${wp - lp}` }],
+          highlights: [{ label: 'Счёт', value: `${wp}:${lp}` }, { label: 'Места до тура', value: '№19 vs №3' }],
           forecast: `На мой взгляд, ${wt} сохранит этот темп и в следующем туре — форма на его стороне.`,
         },
         hoursAgo: 1,
