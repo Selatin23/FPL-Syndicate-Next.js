@@ -123,6 +123,16 @@ def test_caption_press_shows_answers_and_names():
     assert "Второй?" not in text
 
 
+def test_caption_manager_post_counts_images():
+    one = post(1, "manager_post", entry_id=7, payload={"image_url": "https://x/1.png"})
+    assert "фото" not in caption(one)
+    three = post(1, "manager_post", entry_id=7,
+                 payload={"image_url": "https://x/1.png", "images": ["https://x/1.png", "https://x/2.png", "https://x/3.png"]})
+    text = caption(three, managers={7: {"manager_name": "Иван", "team_name": "Team 7"}})
+    assert "Иван (Team 7)" in text
+    assert "<i>📷 3 фото — все на сайте</i>" in text
+
+
 def test_caption_fits_telegram_limit():
     text = caption(post(1, body="слово " * 600))
     visible = text.replace("<b>", "").replace("</b>", "")

@@ -2,8 +2,9 @@ import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
-  // Картинка к посту из кабинета — до 1 МБ, плюс запас на остальные поля формы.
-  experimental: { serverActions: { bodySizeLimit: '2mb' } },
+  // Картинки к посту (до 3 × 5 МБ) браузер кладёт прямо в Supabase Storage, через сайт они
+  // идут только в демо-режиме без Supabase. На Vercel тело запроса всё равно не больше 4,5 МБ.
+  experimental: { serverActions: { bodySizeLimit: '16mb' } },
   // Cron и миграции лежат в том же репозитории, Next.js их не трогает.
   outputFileTracingExcludes: { '*': ['./cron/**', './supabase/**'] },
   // Шрифты и лев для картинок-превью постов (app/p/[id]/opengraph-image.tsx).

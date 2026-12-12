@@ -8,7 +8,7 @@ import { endSession, sessionEntryId, startSession } from '@/lib/cabinet/session'
 import { getStore, PostsLimitError } from '@/lib/cabinet/store';
 import { almatyDayStart, POINTS, POSTS_PER_DAY } from '@/lib/points';
 import { plural } from '@/lib/format';
-import { LIMITS, POST_CATEGORIES, expectedPin, getCabinetUser, sniffImage } from '@/lib/cabinet';
+import { LIMITS, POST_CATEGORIES, POST_IMAGES, expectedPin, getCabinetUser, sniffImage } from '@/lib/cabinet';
 
 // Все записи кабинета идут только через эти серверные действия: браузер не
 // видит ни секретного ключа, ни запросов к Supabase. Next.js сам сверяет Origin
@@ -121,6 +121,30 @@ export async function saveBio(_prev: FormState, fd: FormData): Promise<FormState
   return { ok: true, message: 'Сохранено.' };
 }
 
+const TOO_BIG = 'Картинка больше 5 МБ — сожмите её или сделайте скриншот поменьше.';
+const TOO_MANY = `Не больше ${POST_IMAGES.max} картинок в посте.`;
+const BAD_TYPE = 'Подходят только PNG, JPG, WEBP или GIF.';
+
+export type UploadPlan = { targets: { path: string; url: string }[] } | { inline: true } | { error: string };
+
+/**
+ * Шаг 1 публикации с картинками: сервер выдаёт подписанные ссылки, и браузер кладёт файлы
+ * прямо в Supabase Storage. Через сам сайт 3×5 МБ не пройдут: Vercel режет запрос на 4,5 МБ.
+ * В демо-режиме хранилища нет — картинки уходят в форме (inline).
+ */
+export async function planPostImages(types: string[]): Promise<UploadPlan> {
+  const user = await getCabinetUser();
+  if (!user) return { error: 'Сессия закончилась, войдите заново.' };
+  if (!Array.isArray(types) || types.length === 0) return { targets: [] };
+  if (types.length > POST_IMAGES.max) return { error: TOO_MANY };
+  const exts = types.map((t) => (typeof t === 'string' ? POST_IMAGES.types[t] : undefined));
+  if (exts.some((e) => !e)) return { error: BAD_TYPE };
+  const me = user.manager.entry_id;
+  if (await user.store.postsSince(me, almatyDayStart().toISOString()) >= POSTS_PER_DAY) return { error: LIMIT_MESSAGE };
+  const targets = await user.store.uploadTargets(me, exts as string[]);
+  return targets ? { targets } : { inline: true };
+}
+
 export async function createPost(_prev: FormState, fd: FormData): Promise<FormState> {
   const user = await getCabinetUser();
   if (!user) return { error: 'Сессия закончилась, войдите заново.' };
@@ -129,19 +153,28 @@ export async function createPost(_prev: FormState, fd: FormData): Promise<FormSt
 
   const category = text(fd, 'category');
   const body = text(fd, 'body');
-  const file = fd.get('image');
   if (!(POST_CATEGORIES as readonly string[]).includes(category)) return { error: 'Выберите рубрику.' };
   if (body.length > LIMITS.post) return { error: `Текст не длиннее ${LIMITS.post} символов.` };
 
-  let image: { bytes: Uint8Array; mime: string; ext: string } | null = null;
-  if (file instanceof File && file.size > 0) {
-    if (file.size > LIMITS.imageBytes) return { error: 'Картинка больше 1 МБ — сожмите её или сделайте скриншот поменьше.' };
+  // Картинки приходят либо путями в Storage (браузер загрузил их сам, см. planPostImages),
+  // либо файлами в форме (демо-режим).
+  let paths: string[] = [];
+  try {
+    const raw = JSON.parse(text(fd, 'image_paths') || '[]');
+    if (Array.isArray(raw)) paths = raw.filter((x): x is string => typeof x === 'string');
+  } catch { /* пусто */ }
+  const files = fd.getAll('image').filter((f): f is File => f instanceof File && f.size > 0);
+  if (paths.length + files.length > POST_IMAGES.max) return { error: TOO_MANY };
+
+  const inline: { bytes: Uint8Array; mime: string; ext: string }[] = [];
+  for (const file of files) {
+    if (file.size > POST_IMAGES.bytes) return { error: TOO_BIG };
     const bytes = new Uint8Array(await file.arrayBuffer());
     const kind = sniffImage(bytes);
-    if (!kind) return { error: 'Подходят только PNG, JPG, WEBP или GIF.' };
-    image = { bytes, ...kind };
+    if (!kind) return { error: BAD_TYPE };
+    inline.push({ bytes, ...kind });
   }
-  if (!body && !image) return { error: 'Пост пустой — добавьте текст или картинку.' };
+  if (!body && !paths.length && !inline.length) return { error: 'Пост пустой — добавьте текст или картинку.' };
 
   // Лимит постов в день (сутки по Алматы). Здесь — для понятного ответа и чтобы
   // не грузить картинку зря; гарантию без гонок даёт триггер в базе.
@@ -149,14 +182,20 @@ export async function createPost(_prev: FormState, fd: FormData): Promise<FormSt
   const today = await user.store.postsSince(me, almatyDayStart().toISOString());
   if (today >= POSTS_PER_DAY) return { error: LIMIT_MESSAGE };
 
-  const imageUrl = image ? await user.store.uploadImage(me, image.bytes, image.mime, image.ext) : null;
+  const imageUrls: string[] = [];
+  for (const path of paths) {
+    const url = await user.store.verifyUpload(me, path);
+    if (!url) return { error: 'Одна из картинок не загрузилась или это не картинка. Попробуйте ещё раз.' };
+    imageUrls.push(url);
+  }
+  for (const img of inline) imageUrls.push(await user.store.uploadImage(me, img.bytes, img.mime, img.ext));
   try {
     await user.store.createPost(me, {
       seasonId: ctx.season.id,
       gw: ctx.currentGw?.gw ?? null,
       category,
       body: body || null,
-      imageUrl,
+      imageUrls,
       authorName: user.manager.manager_name,
     });
   } catch (err) {

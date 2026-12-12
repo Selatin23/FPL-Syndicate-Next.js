@@ -1,11 +1,13 @@
 import Link from 'next/link';
 import type { FeedItem } from '@/lib/data';
+import { postImages } from '@/lib/postShare';
 import type { Manager } from '@/lib/types';
 import { fmtDeadline, fmtDec, fmtInt, fmtTenge, leagueDisplayName, plural, timeAgo, timeLeft } from '@/lib/format';
 import { Avatar } from './Avatar';
 import { ClockIcon, MicIcon, PenIcon, SquidIcon } from './Icons';
 import { FormBadges } from './FormBadges';
 import { PollVote } from './PollVote';
+import { PostGallery } from './PostGallery';
 import { PressChat } from './PressChat';
 import { ShareButton } from './ShareButton';
 import { LikeButton } from './LikeButton';
@@ -66,7 +68,6 @@ export function FeedCard({ item, now }: { item: FeedItem; now: number }) {
   if (post.kind === 'manager_post') {
     const author = m(post.entry_id);
     const name = author?.manager_name ?? (s(p.author_name) || 'Менеджер');
-    const image = s(p.image_url);
     return (
       <article className="card">
         <div className="card-head">
@@ -79,11 +80,7 @@ export function FeedCard({ item, now }: { item: FeedItem; now: number }) {
           </div>
         </div>
         {post.body && <p className="card-body card-body-post">{post.body}</p>}
-        {/^(https:|data:image\/(png|jpeg|gif|webp);)/.test(image) && (
-          // Картинки лежат в Supabase Storage (или data: у старых постов Streamlit) — next/image тут не нужен.
-          // eslint-disable-next-line @next/next/no-img-element
-          <img className="post-img" src={image} alt={`Картинка к посту: ${name}`} loading="lazy" />
-        )}
+        <PostGallery images={postImages(p)} alt={`Картинка к посту: ${name}`} />
         <Actions item={item} tag={s(p.category)} />
       </article>
     );
