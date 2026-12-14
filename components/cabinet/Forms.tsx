@@ -1,7 +1,8 @@
 'use client';
 
-import { useActionState, useEffect, useRef, useState } from 'react';
+import { useActionState, useEffect, useRef, useState, useTransition } from 'react';
 import { answerQuestion, callPrematchConference, createPost, login, saveBio, type FormState } from '@/app/cabinet/actions';
+import { POST_IMAGES, POST_IMAGES_ACCEPT } from '@/lib/cabinet/images';
 
 const initial: FormState = {};
 
@@ -118,24 +119,61 @@ export function BioForm({ bio }: { bio: string | null }) {
   );
 }
 
+interface Picked { file: File; url: string }
+
 export function PostForm({ categories }: { categories: readonly string[] }) {
   const [state, action, busy] = useActionState(createPost, initial);
   const [body, setBody] = useState('');
-  const [preview, setPreview] = useState<string | null>(null);
+  const [picked, setPicked] = useState<Picked[]>([]);
+  const [local, setLocal] = useState<FormState>({});
+  const [, startTransition] = useTransition();
   const formRef = useRef<HTMLFormElement>(null);
+  const pickedRef = useRef(picked);
+  pickedRef.current = picked;
+
+  const clearPicked = () => setPicked((list) => { list.forEach((p) => URL.revokeObjectURL(p.url)); return []; });
 
   useEffect(() => {
     if (state.ok) {
       formRef.current?.reset();
       setBody('');
-      setPreview(null);
+      clearPicked();
     }
   }, [state]);
 
-  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
+  useEffect(() => () => pickedRef.current.forEach((p) => URL.revokeObjectURL(p.url)), []);
 
+  const add = (files: FileList | null) => {
+    setLocal({});
+    const list = [...(files ?? [])];
+    const room = POST_IMAGES.max - picked.length;
+    const bad = list.find((f) => !POST_IMAGES.types[f.type]);
+    const big = list.find((f) => f.size > POST_IMAGES.bytes);
+    const ok = list.filter((f) => POST_IMAGES.types[f.type] && f.size <= POST_IMAGES.bytes);
+    if (bad) setLocal({ error: 'Подходят только PNG, JPG, WEBP или GIF.' });
+    else if (big) setLocal({ error: `«${big.name}» больше 1 МБ — сожмите её или сделайте скриншот поменьше.` });
+    else if (ok.length > room) setLocal({ error: `Не больше ${POST_IMAGES.max} картинок в посте.` });
+    setPicked((cur) => [...cur, ...ok.slice(0, room).map((file) => ({ file, url: URL.createObjectURL(file) }))]);
+  };
+
+  const remove = (i: number) => setPicked((cur) => {
+    URL.revokeObjectURL(cur[i].url);
+    return cur.filter((_, j) => j !== i);
+  });
+
+  const submit = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (busy) return;
+    setLocal({});
+    const fd = new FormData(e.currentTarget);
+    fd.delete('image');
+    picked.forEach((p) => fd.append('image', p.file));
+    startTransition(() => action(fd));
+  };
+
+  const pending = busy;
   return (
-    <form action={action} ref={formRef} className="form form-tight">
+    <form onSubmit={submit} ref={formRef} className="form form-tight">
       <fieldset className="seg">
         <legend className="sr-only">Рубрика</legend>
         {categories.map((c, i) => (
@@ -147,25 +185,32 @@ export function PostForm({ categories }: { categories: readonly string[] }) {
       </fieldset>
       <textarea name="body" className="input textarea" rows={3} maxLength={1000} value={body}
         onChange={(e) => setBody(e.target.value)} placeholder="Что думаете о туре?" />
-      {preview && (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={preview} alt="Предпросмотр картинки" className="post-img post-img-preview" />
+      {picked.length > 0 && (
+        <div className="post-picks">
+          {picked.map((p, i) => (
+            <div key={p.url} className="post-pick">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={p.url} alt={`Картинка ${i + 1}`} />
+              <button type="button" className="post-pick-x" aria-label={`Убрать картинку ${i + 1}`}
+                onClick={() => remove(i)} disabled={pending}>×</button>
+            </div>
+          ))}
+        </div>
       )}
       <div className="form-row">
-        <label className="btn btn-secondary btn-inline file-btn">
-          {preview ? 'Другая картинка' : 'Картинка'}
-          <input type="file" name="image" accept="image/png,image/jpeg,image/webp,image/gif" className="sr-only"
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              setPreview(f ? URL.createObjectURL(f) : null);
-            }} />
-        </label>
-        <button className="btn btn-primary btn-inline" disabled={busy || (!body.trim() && !preview)}>
+        {picked.length < POST_IMAGES.max ? (
+          <label className="btn btn-secondary btn-inline file-btn">
+            {picked.length ? `Ещё картинка (${picked.length}/${POST_IMAGES.max})` : 'Картинки'}
+            <input type="file" accept={POST_IMAGES_ACCEPT} multiple className="sr-only" disabled={pending}
+              onChange={(e) => { add(e.target.files); e.target.value = ''; }} />
+          </label>
+        ) : <span className="meta">{POST_IMAGES.max}/{POST_IMAGES.max} картинки</span>}
+        <button className="btn btn-primary btn-inline" disabled={pending || (!body.trim() && !picked.length)}>
           {busy ? 'Публикую…' : 'Опубликовать'}
         </button>
       </div>
-      <span className="meta">До 1000 символов, картинка до 1 МБ. Не больше 3 постов в день, за каждый +1 очко.</span>
-      <Status state={state} />
+      <span className="meta">До 1000 символов и до 3 картинок по 1 МБ. Не больше 3 постов в день, за каждый +1 очко.</span>
+      <Status state={local.error ? local : state} />
     </form>
   );
 }

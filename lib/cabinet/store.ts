@@ -24,7 +24,8 @@ export interface NewPost {
   seasonId: string;
   category: string;
   body: string | null;
-  imageUrl: string | null;
+  /** Ссылки на картинки поста (до 3), в порядке показа. */
+  imageUrls: string[];
   authorName: string;
 }
 
@@ -102,6 +103,16 @@ export interface Store {
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** payload поста менеджера. image_url — первая картинка, для старого кода и старых постов. */
+function postPayload(p: NewPost) {
+  return {
+    category: p.category,
+    image_url: p.imageUrls[0] ?? null,
+    ...(p.imageUrls.length ? { images: p.imageUrls } : {}),
+    author_name: p.authorName,
+  };
+}
 
 function must<T>(res: { data: T; error: { message: string } | null }, what: string): T {
   if (res.error) throw new Error(`Supabase: ${what}: ${res.error.message}`);
@@ -200,7 +211,7 @@ function liveStore(sb: SupabaseClient): Store {
         entry_id: entryId,
         title: p.category,
         body: p.body,
-        payload: { category: p.category, image_url: p.imageUrl, author_name: p.authorName },
+        payload: postPayload(p),
         dedupe_key: `manager_post:${id}`,
       });
       if (res.error?.message.includes('posts_limit')) throw new PostsLimitError(res.error.message);
@@ -463,7 +474,7 @@ function demoStore(): Store {
       const post: FeedPost = {
         id, season_id: p.seasonId, gw: p.gw, kind: 'manager_post', league_slug: null, entry_id: entryId,
         conference_id: null, title: p.category, body: p.body,
-        payload: { category: p.category, image_url: p.imageUrl, author_name: p.authorName },
+        payload: postPayload(p),
         likes_count: 0, comments_count: 0, published_at: new Date().toISOString(),
       };
       db().feed_posts.unshift(post);

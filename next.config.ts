@@ -2,8 +2,9 @@ import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
-  // Картинка к посту из кабинета — до 1 МБ, плюс запас на остальные поля формы.
-  experimental: { serverActions: { bodySizeLimit: '2mb' } },
+  // Картинки к посту из кабинета — до 3 по 1 МБ, плюс запас на остальные поля формы
+  // (Vercel всё равно пропускает не больше 4,5 МБ за запрос).
+  experimental: { serverActions: { bodySizeLimit: '4mb' } },
   // Cron и миграции лежат в том же репозитории, Next.js их не трогает.
   outputFileTracingExcludes: { '*': ['./cron/**', './supabase/**'] },
   // Шрифты и лев для картинок-превью постов (app/p/[id]/opengraph-image.tsx).

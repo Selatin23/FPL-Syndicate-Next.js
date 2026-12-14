@@ -144,7 +144,7 @@ export function shareText(item: FeedItem): { title: string; description: string 
       const name = author?.manager_name ?? (s(p.author_name) || 'Менеджер');
       return {
         title: `${name}${author?.team_name ? ` («${author.team_name}»)` : ''} в синдикате`,
-        description: body || (s(p.image_url) ? 'Картинка от менеджера.' : 'Пост менеджера.'),
+        description: body || (postImages(p).length ? 'Картинка от менеджера.' : 'Пост менеджера.'),
       };
     }
     case 'journalist': {
@@ -179,4 +179,16 @@ export function shareText(item: FeedItem): { title: string; description: string 
     }
   }
   return { title: post.title, description: body || 'Синдикат Fantasy Premier League: 180 менеджеров, 9 лиг.' };
+}
+
+/**
+ * Картинки поста менеджера: payload.images (до 3), у старых постов — одна payload.image_url.
+ * Только https и data: у старых постов Streamlit.
+ */
+export function postImages(p: Record<string, unknown>): string[] {
+  const list = Array.isArray(p.images) ? p.images : [p.image_url];
+  return list
+    .map((x) => (typeof x === 'string' ? x : ''))
+    .filter((x) => /^(https:|data:image\/(png|jpeg|gif|webp);)/.test(x))
+    .slice(0, 3);
 }

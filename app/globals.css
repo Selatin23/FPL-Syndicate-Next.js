@@ -324,6 +324,31 @@ a.list-row:hover { background: var(--card); color: var(--text); }
 .card-body-post { white-space: pre-line; margin-bottom: 4px; }
 .post-img { display: block; width: calc(100% - 24px); margin: 12px 12px 0; border-radius: 16px; max-height: 520px; object-fit: contain; background: var(--card-2); }
 .post-img-preview { width: 100%; margin: 0; max-height: 240px; }
+.post-picks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.post-pick { position: relative; aspect-ratio: 1; border-radius: 12px; overflow: hidden; background: var(--card-2); }
+.post-pick img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.post-pick-x {
+  position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; border-radius: 50%; border: 0;
+  background: rgba(13, 16, 21, .78); color: #fff; font-size: 18px; line-height: 28px; cursor: pointer; padding: 0;
+}
+.gallery { position: relative; margin: 12px 12px 0; border-radius: 16px; overflow: hidden; background: var(--card-2); }
+.gallery-strip { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; }
+.gallery-strip::-webkit-scrollbar { display: none; }
+.gallery-img { flex: 0 0 100%; width: 100%; aspect-ratio: 4 / 5; max-height: 520px; object-fit: contain; scroll-snap-align: center; display: block; }
+.gallery-count {
+  position: absolute; top: 10px; right: 10px; padding: 3px 9px; border-radius: 999px;
+  background: rgba(13, 16, 21, .72); color: #fff; font-size: 12px; font-weight: 600;
+}
+.gallery-nav {
+  position: absolute; top: 50%; transform: translateY(-50%); width: 32px; height: 32px; border-radius: 50%; border: 0;
+  background: rgba(13, 16, 21, .6); color: #fff; font-size: 22px; line-height: 30px; cursor: pointer; padding: 0;
+}
+.gallery-prev { left: 8px; }
+.gallery-next { right: 8px; }
+.gallery-dots { position: absolute; bottom: 10px; left: 0; right: 0; display: flex; justify-content: center; gap: 6px; pointer-events: none; }
+.gallery-dots span { width: 6px; height: 6px; border-radius: 50%; background: rgba(255, 255, 255, .45); }
+.gallery-dots span.on { background: var(--accent); }
+@media (hover: none) { .gallery-nav { display: none; } }
 .act-liked { color: var(--accent); }
 .toast-left { right: auto; left: 0; }
 .form { display: flex; flex-direction: column; gap: 14px; margin-top: 14px; }

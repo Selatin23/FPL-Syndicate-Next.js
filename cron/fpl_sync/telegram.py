@@ -113,6 +113,12 @@ def caption(post: dict, *, managers: dict[int, dict] | None = None,
         name = m.get("manager_name") or p.get("author_name") or "Менеджер"
         title = f"{name} ({m['team_name']})" if m.get("team_name") else name
         add(post.get("body") or "")
+        # До 3 картинок: в канале одна карточка с первой (кнопка и правки остаются), остальные — на сайте
+        images = [x for x in (p.get("images") or []) if isinstance(x, str) and x]
+        if len(images) > 1:
+            if lines:
+                lines.append("")
+            add(f"📷 {len(images)} фото — все на сайте", lambda t: f"<i>{esc(t)}</i>")
     elif kind == "press_conference":
         team = m.get("team_name") or p.get("team")
         who = m.get("manager_name") or p.get("manager")

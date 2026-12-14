@@ -4,7 +4,7 @@ import { ImageResponse } from 'next/og';
 import { getPost, type FeedItem } from '@/lib/data';
 import { avatarColor, fmtDeadline, fmtDec, fmtInt, fmtTenge, initialsOf } from '@/lib/format';
 import { leagueColor } from '@/lib/leagueColors';
-import { KIND_TAG, clip, leagueName, n, pressHighlight, s, sideOf, type Side } from '@/lib/postShare';
+import { KIND_TAG, clip, leagueName, n, postImages, pressHighlight, s, sideOf, type Side } from '@/lib/postShare';
 import type { Manager } from '@/lib/types';
 
 // Картинка-превью поста для Telegram/WhatsApp (og:image), 1200×630 в стиле ленты:
@@ -56,7 +56,11 @@ const fit = (text: string, sizes: [number, number][], fallback: number) =>
 export default async function Image({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const [{ fonts, lion }, item] = await Promise.all([loadAssets(), getPost(id)]);
-  const image = item?.post.kind === 'manager_post' ? await postImage(s(item.post.payload.image_url)) : null;
+  // У поста до 3 картинок: на превью — первая, которую получилось взять, и «+N» за остальные
+  const urls = item?.post.kind === 'manager_post' ? postImages(item.post.payload) : [];
+  let image: string | null = null;
+  for (const u of urls) if ((image = await postImage(u))) break;
+  const more = image ? urls.length - 1 : 0;
 
   const league = item ? leagueName(item) : '';
   const tag = item ? KIND_TAG[item.post.kind] ?? 'Пост' : 'Синдикат';
@@ -93,7 +97,7 @@ export default async function Image({ params }: { params: Promise<{ id: string }
 
         {/* Содержимое поста */}
         <div style={{ display: 'flex', flexDirection: 'column', flexGrow: 1, justifyContent: 'center' }}>
-          {item ? <Body item={item} image={image} /> : <Headline text="Пост не найден или удалён" />}
+          {item ? <Body item={item} image={image} more={more} /> : <Headline text="Пост не найден или удалён" />}
         </div>
 
         {/* Подвал */}
@@ -110,7 +114,7 @@ export default async function Image({ params }: { params: Promise<{ id: string }
 
 // ---------------------------------------------------------------------------
 
-function Body({ item, image }: { item: FeedItem; image: string | null }) {
+function Body({ item, image, more }: { item: FeedItem; image: string | null; more: number }) {
   const { post, managers } = item;
   const p = post.payload;
   const m = (x: unknown) => managers.get(n(x));
@@ -261,8 +265,20 @@ function Body({ item, image }: { item: FeedItem; image: string | null }) {
             )}
           </div>
           {image && (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={image} alt="" width={330} height={330} style={{ marginLeft: 36, borderRadius: 24, objectFit: 'cover' }} />
+            <div style={{ display: 'flex', position: 'relative', marginLeft: 36 }}>
+              {/* Остальные картинки — «стопкой» за первой */}
+              {more > 0 && <div style={{ position: 'absolute', top: 14, left: 14, width: 330, height: 330, borderRadius: 24, background: C.card2, border: `2px solid ${C.line}` }} />}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={image} alt="" width={330} height={330} style={{ borderRadius: 24, objectFit: 'cover' }} />
+              {more > 0 && (
+                <div style={{
+                  position: 'absolute', right: 16, bottom: 16, display: 'flex', padding: '8px 16px', borderRadius: 999,
+                  background: 'rgba(13,16,21,0.82)', color: C.text, fontSize: 26, fontWeight: 700,
+                }}>
+                  +{more} фото
+                </div>
+              )}
+            </div>
           )}
         </div>
       );
