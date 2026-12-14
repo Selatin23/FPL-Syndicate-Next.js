@@ -18,10 +18,7 @@ export async function getCabinetUser(): Promise<CabinetUser | null> {
   return manager ? { store, manager } : null;
 }
 
-/** PIN = последние 4 цифры ID команды FPL — так было в Streamlit-кабинете. */
-export function expectedPin(entryId: number): string {
-  return String(entryId).slice(-4).padStart(4, '0');
-}
+export { expectedPin } from './pin';
 
 export const POST_CATEGORIES = ['😂 Мем', '📊 Аналитика/Состав', '📢 Объявление', '💬 Чат'] as const;
 export const LIMITS = {

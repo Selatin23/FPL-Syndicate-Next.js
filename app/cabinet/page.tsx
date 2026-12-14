@@ -12,7 +12,8 @@ import { chipInventory, managerSummary, playerLookup, squadAlerts, squadDiff } f
 import { fmtInt, plural, timeAgo, timeLeft } from '@/lib/format';
 import { Avatar } from '@/components/Avatar';
 import { BackHeader } from '@/components/Chrome';
-import { AnswerForm, BioForm, CallConferenceForm, LoginForm, PostForm } from '@/components/cabinet/Forms';
+import { AnswerForm, BioForm, CallConferenceForm, LoginForm, PinForm, PostForm, ResetPinForm, type LoginOption } from '@/components/cabinet/Forms';
+import { isModerator } from '@/lib/cabinet/moderators';
 import { logout } from './actions';
 import { PushCard } from '@/components/push/Push';
 
@@ -38,11 +39,15 @@ export default async function CabinetPage() {
   return user ? <Dashboard user={user} demo={mode === 'demo'} /> : <Login demo={mode === 'demo'} />;
 }
 
-async function Login({ demo }: { demo: boolean }) {
+async function managerOptions(): Promise<LoginOption[]> {
   const rows = await getManagers();
-  const options = rows.map(({ manager, league }) => ({
+  return rows.map(({ manager, league }) => ({
     entry_id: manager.entry_id, name: manager.manager_name, team: manager.team_name, league: league?.name ?? '',
   }));
+}
+
+async function Login({ demo }: { demo: boolean }) {
+  const options = await managerOptions();
   return (
     <>
       <BackHeader title="Вход в кабинет" />
@@ -61,8 +66,10 @@ async function Login({ demo }: { demo: boolean }) {
 async function Dashboard({ user, demo }: { user: CabinetUser; demo: boolean }) {
   const { store, manager } = user;
   const entryId = manager.entry_id;
-  const [ctx, page, conferences, points, prematch] = await Promise.all([
+  const moderator = isModerator(entryId);
+  const [ctx, page, conferences, points, prematch, pin, resetOptions] = await Promise.all([
     getSiteContext(), getManagerPage(entryId), store.conferences(entryId), store.points(entryId, 6), getPrematch(entryId),
+    store.pin(entryId).catch(() => null), moderator ? managerOptions() : Promise.resolve(null),
   ]);
   const currentGw = ctx.currentGw?.gw ?? null;
   const nextGw = ctx.nextGw?.gw ?? (currentGw !== null ? currentGw + 1 : null);
@@ -155,6 +162,24 @@ async function Dashboard({ user, demo }: { user: CabinetUser; demo: boolean }) {
           <h2 className="h" id="bio-h">О себе</h2>
           <BioForm bio={manager.bio} />
         </section>
+
+        <section className="card card-pad" aria-labelledby="pin-h">
+          <h2 className="h" id="pin-h">PIN для входа</h2>
+          <p className="meta">
+            {pin?.hash
+              ? `Вы входите со своим PIN (задан ${fmtDate(pin.changedAt)}). Забыли его — попросите модератора сбросить.`
+              : 'Сейчас PIN — последние 4 цифры ID вашей команды, а ID видно всем в адресе профиля. Задайте свой: 4 цифры, сайт хранит только его хеш.'}
+          </p>
+          <PinForm />
+        </section>
+
+        {resetOptions && (
+          <section className="card card-pad" aria-labelledby="reset-h">
+            <h2 className="h" id="reset-h">Сброс PIN · модерация</h2>
+            <p className="meta">Если менеджер забыл свой PIN: после сброса он входит по последним 4 цифрам ID и может задать новый.</p>
+            <ResetPinForm options={resetOptions.filter((o) => o.entry_id !== entryId)} />
+          </section>
+        )}
       </div>
     </>
   );
@@ -257,6 +282,10 @@ function historyLabel(l: PointsEntry): string {
 function isAnswerable({ conference }: MyConference, now: number) {
   if (conference.status === 'expired') return false;
   return conference.answer_deadline === null || new Date(conference.answer_deadline).getTime() > now;
+}
+
+function fmtDate(ms: number): string {
+  return new Date(ms).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', timeZone: 'Asia/Almaty' });
 }
 
 function MiniStat({ label, value }: { label: string; value: string }) {

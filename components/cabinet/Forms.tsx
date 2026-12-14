@@ -1,7 +1,7 @@
 'use client';
 
 import { useActionState, useEffect, useRef, useState, useTransition } from 'react';
-import { answerQuestion, callPrematchConference, createPost, login, saveBio, type FormState } from '@/app/cabinet/actions';
+import { answerQuestion, callPrematchConference, changePin, createPost, login, resetPin, saveBio, type FormState } from '@/app/cabinet/actions';
 import { POST_IMAGES, POST_IMAGES_ACCEPT } from '@/lib/cabinet/images';
 
 const initial: FormState = {};
@@ -14,33 +14,80 @@ function Status({ state }: { state: FormState }) {
 
 export interface LoginOption { entry_id: number; name: string; team: string; league: string }
 
-export function LoginForm({ options }: { options: LoginOption[] }) {
-  const [state, action, busy] = useActionState(login, initial);
+function ManagerSelect({ options, placeholder }: { options: LoginOption[]; placeholder: string }) {
   const groups = new Map<string, LoginOption[]>();
   for (const o of options) groups.set(o.league, [...(groups.get(o.league) ?? []), o]);
+  return (
+    <select name="entry_id" className="input" required defaultValue="">
+      <option value="" disabled>{placeholder}</option>
+      {[...groups].map(([league, list]) => (
+        <optgroup key={league} label={league || 'Без лиги'}>
+          {list.sort((a, b) => a.name.localeCompare(b.name, 'ru')).map((o) => (
+            <option key={o.entry_id} value={o.entry_id}>{o.name} · {o.team}</option>
+          ))}
+        </optgroup>
+      ))}
+    </select>
+  );
+}
+
+export function LoginForm({ options }: { options: LoginOption[] }) {
+  const [state, action, busy] = useActionState(login, initial);
   return (
     <form action={action} className="form">
       <label className="field">
         <span className="field-label">Менеджер</span>
-        <select name="entry_id" className="input" required defaultValue="">
-          <option value="" disabled>Выберите себя</option>
-          {[...groups].map(([league, list]) => (
-            <optgroup key={league} label={league || 'Без лиги'}>
-              {list.sort((a, b) => a.name.localeCompare(b.name, 'ru')).map((o) => (
-                <option key={o.entry_id} value={o.entry_id}>{o.name} · {o.team}</option>
-              ))}
-            </optgroup>
-          ))}
-        </select>
+        <ManagerSelect options={options} placeholder="Выберите себя" />
       </label>
       <label className="field">
         <span className="field-label">PIN</span>
         <input name="pin" className="input input-pin" type="password" inputMode="numeric" pattern="[0-9]{4}"
           maxLength={4} autoComplete="current-password" required placeholder="••••" />
-        <span className="meta">Последние 4 цифры ID вашей команды в FPL.</span>
+        <span className="meta">Ваш PIN, а если вы его не меняли — последние 4 цифры ID вашей команды в FPL.</span>
       </label>
       <Status state={state} />
       <button className="btn btn-primary" disabled={busy}>{busy ? 'Проверяю…' : 'Войти'}</button>
+    </form>
+  );
+}
+
+function PinInput({ name, label, autoComplete }: { name: string; label: string; autoComplete: string }) {
+  return (
+    <label className="field">
+      <span className="field-label">{label}</span>
+      <input name={name} className="input input-pin" type="password" inputMode="numeric" pattern="[0-9]{4}"
+        maxLength={4} autoComplete={autoComplete} required placeholder="••••" />
+    </label>
+  );
+}
+
+export function PinForm() {
+  const [state, action, busy] = useActionState(changePin, initial);
+  const ref = useRef<HTMLFormElement>(null);
+  useEffect(() => { if (state.ok) ref.current?.reset(); }, [state]);
+  return (
+    <form ref={ref} action={action} className="form form-tight">
+      <div className="pin-grid">
+        <PinInput name="current" label="Текущий PIN" autoComplete="current-password" />
+        <PinInput name="next" label="Новый PIN" autoComplete="new-password" />
+        <PinInput name="repeat" label="Ещё раз" autoComplete="new-password" />
+      </div>
+      <Status state={state} />
+      <button className="btn btn-secondary" disabled={busy}>{busy ? 'Сохраняю…' : 'Сменить PIN'}</button>
+    </form>
+  );
+}
+
+export function ResetPinForm({ options }: { options: LoginOption[] }) {
+  const [state, action, busy] = useActionState(resetPin, initial);
+  return (
+    <form action={action} className="form form-tight">
+      <label className="field">
+        <span className="field-label">Менеджер</span>
+        <ManagerSelect options={options} placeholder="Кто забыл PIN" />
+      </label>
+      <Status state={state} />
+      <button className="btn btn-secondary" disabled={busy}>{busy ? 'Сбрасываю…' : 'Сбросить PIN к ID'}</button>
     </form>
   );
 }
