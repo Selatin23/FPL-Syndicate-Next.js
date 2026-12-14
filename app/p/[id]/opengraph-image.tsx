@@ -4,7 +4,7 @@ import { ImageResponse } from 'next/og';
 import { getPost, type FeedItem } from '@/lib/data';
 import { avatarColor, fmtDeadline, fmtDec, fmtInt, fmtTenge, initialsOf } from '@/lib/format';
 import { leagueColor } from '@/lib/leagueColors';
-import { KIND_TAG, clip, leagueName, n, postImages, pressHighlight, s, sideOf, type Side } from '@/lib/postShare';
+import { KIND_TAG, clip, leagueName, n, postImages, pressHighlight, s, sideOf, signed, transferMove, type Side } from '@/lib/postShare';
 import type { Manager } from '@/lib/types';
 
 // Картинка-превью поста для Telegram/WhatsApp (og:image), 1200×630 в стиле ленты:
@@ -190,6 +190,31 @@ function Body({ item, image, more }: { item: FeedItem; image: string | null; mor
               <Fact label="Средний" value={fmtDec(p.avg as number)} />
             </div>
           )}
+        </div>
+      );
+    }
+    case 'gw_transfers': {
+      const rows = [
+        { label: 'Трансфер тура', x: transferMove(p.best), color: C.accent },
+        { label: 'Провал тура', x: transferMove(p.worst), color: C.red },
+      ].filter((r) => r.x);
+      return (
+        <div style={{ display: 'flex', flexDirection: 'column' }}>
+          <Kicker text={`GW${post.gw} · трансферы тура`} />
+          <div style={{ display: 'flex', flexDirection: 'column', marginTop: 14 }}>
+            {rows.map(({ label, x, color }, i) => (
+              <div key={i} style={{
+                display: 'flex', alignItems: 'center', background: C.card, borderRadius: 18, padding: '16px 24px', marginTop: i ? 12 : 0,
+              }}>
+                <div style={{ display: 'flex', flexDirection: 'column', flex: 1 }}>
+                  <div style={{ display: 'flex', fontSize: 22, color, fontWeight: 700, letterSpacing: 2, textTransform: 'uppercase' }}>{label}</div>
+                  <div style={{ display: 'flex', fontSize: 32, marginTop: 6 }}>{clip(`${x!.out} (${x!.outPoints}) → ${x!.in} (${x!.inPoints})`, 40)}</div>
+                  <div style={{ display: 'flex', fontSize: 24, color: C.muted, marginTop: 4 }}>{clip(x!.team, 40)}</div>
+                </div>
+                <div style={{ display: 'flex', fontFamily: 'Unbounded', fontSize: 60, color }}>{signed(x!.gain)}</div>
+              </div>
+            ))}
+          </div>
         </div>
       );
     }

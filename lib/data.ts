@@ -69,7 +69,7 @@ export const FEED_FILTERS: { id: FeedFilter; label: string; kinds?: FeedKind[] }
   { id: 'all', label: 'Все' },
   { id: 'preview', label: 'Анонсы', kinds: ['gw_preview', 'derby'] },
   { id: 'community', label: 'Посты менеджеров', kinds: ['manager_post'] },
-  { id: 'results', label: 'Итоги тура', kinds: ['gw_live', 'gw_summary', 'h2h_rout', 'league_leader', 'journalist'] },
+  { id: 'results', label: 'Итоги тура', kinds: ['gw_live', 'gw_summary', 'gw_transfers', 'h2h_rout', 'league_leader', 'journalist'] },
   { id: 'press', label: 'Пресс-конференции', kinds: ['press_conference'] },
   { id: 'squid', label: 'Кальмар', kinds: ['squid_update', 'squid_winner'] },
 ];
@@ -107,7 +107,9 @@ async function hydrate(posts: FeedPost[], leagues: League[]): Promise<FeedItem[]
     if (Array.isArray(p.payload.entries)) ids.push(...p.payload.entries.map(num));
     // Анонс тура и дерби: { a: { entry_id }, b: { entry_id } }, matches: [{ a, b }], in_form;
     // live-пост: top: [{ entry_id }], bottom, derbies: [{ a, b }]
-    const sides = [p.payload.a, p.payload.b, p.payload.in_form, p.payload.bottom,
+    // трансферы тура: best, worst, season: [{ entry_id }]
+    const sides = [p.payload.a, p.payload.b, p.payload.in_form, p.payload.bottom, p.payload.best, p.payload.worst,
+      ...(Array.isArray(p.payload.season) ? p.payload.season : []),
       ...(Array.isArray(p.payload.top) ? p.payload.top : []),
       ...(Array.isArray(p.payload.matches) ? p.payload.matches.flatMap((m) => [m?.a, m?.b]) : []),
       ...(Array.isArray(p.payload.derbies) ? p.payload.derbies.flatMap((m) => [m?.a, m?.b]) : [])];

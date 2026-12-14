@@ -337,6 +337,25 @@ function build(now: number): Db {
         },
         hoursAgo: 1,
       });
+      // Трансферы тура (как transfers.py в cron): лучший и худший трансфер, балансы тура и сезона
+      const ids = managers.map((x) => x.entry_id);
+      const pick = (i: number) => ids[(i * 37 + gw) % ids.length];
+      const who2 = (id: number) => ({ entry_id: id, team: m(id).team_name, manager: m(id).manager_name, league: leagueName(leagueOf.get(id)!) });
+      const bal = (id: number, balance: number, transfers: number, hit: number) => ({ ...who2(id), balance, transfers, hit });
+      post({
+        id: `mock-transfers-${gw}`, gw, kind: 'gw_transfers', title: `Трансферы GW${gw}: лучшие и худшие`, entry_id: pick(1),
+        body: '96 менеджеров сделали 141 трансфер, 23 заплатили штраф (−112 в сумме). Чаще всех покупали Mbeumo (31) — он принёс 15 очков. Wildcard: 4.',
+        payload: {
+          best: { ...who2(pick(1)), out: 'Isak', out_points: 2, in: 'Mbeumo', in_points: 15, gain: 13, chip: null, hit: 4 },
+          worst: { ...who2(pick(2)), out: 'Palmer', out_points: 18, in: 'Gordon', in_points: 1, gain: -17, chip: null, hit: 0 },
+          top: [bal(pick(1), 19, 2, 4), bal(pick(3), 14, 1, 0), bal(pick(4), 12, 1, 0), bal(pick(5), 11, 2, 0), bal(pick(6), 9, 1, 0)],
+          season: [bal(pick(7), 61, 14, 8), bal(pick(3), 48, 11, 0), bal(pick(8), 44, 16, 12), bal(pick(1), 39, 12, 4), bal(pick(9), 35, 10, 0)],
+          popular_in: [{ name: 'Mbeumo', count: 31, points: 15 }, { name: 'Gordon', count: 18, points: 1 }],
+          popular_out: [{ name: 'Isak', count: 27, points: 2 }],
+          transfers_total: 141, managers_moved: 96, hits_total: 112, hit_takers: 23, avg_balance: 1.4,
+        },
+        hoursAgo: 13,
+      });
       // Live-пост тура (как build_live_post в cron): после закрытия тура остаётся в ленте в финальном виде
       const ranked = [...gwPts].sort((x, y) => y[1] - x[1] || x[0] - y[0]);
       const bottom = ranked[ranked.length - 1];

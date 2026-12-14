@@ -55,18 +55,27 @@ EMOJI = {
     "gw_summary": "🏁", "h2h_rout": "💥", "league_leader": "👑", "squid_update": "🦑",
     "squid_winner": "🦑", "press_conference": "🎙", "announcement": "📣", "manager_post": "✍️",
     "gw_preview": "📅", "derby": "⚔️", "gw_live": "🔴", "journalist": "🖋",
+    "gw_transfers": "🔁",
 }
 HASHTAG = {
     "gw_summary": "итоги", "h2h_rout": "разгром", "league_leader": "лидер", "squid_update": "кальмар",
     "squid_winner": "кальмар", "press_conference": "пресс", "announcement": "объявление",
     "manager_post": "менеджеры", "gw_preview": "анонс", "derby": "дерби", "gw_live": "live",
-    "journalist": "колонка",
+    "journalist": "колонка", "gw_transfers": "трансферы",
 }
 VOTE_KINDS = ("gw_preview", "derby")
 
 
 def esc(text: Any) -> str:
     return html.escape(str(text if text is not None else ""), quote=False)
+
+
+def sign(v: Any) -> str:
+    """+5 / −3 / 0 с типографским минусом."""
+    try:
+        return f"{int(v):+d}".replace("-", "−").replace("+0", "0")
+    except (TypeError, ValueError):
+        return ""
 
 
 def clip(text: str, limit: int) -> str:
@@ -169,6 +178,22 @@ def caption(post: dict, *, managers: dict[int, dict] | None = None,
             budget += min(len(forecast), 300) + 40
             lines.append("")
             add(f"Мнение обозревателя: {forecast}", lambda t: f"<i>{esc(t)}</i>")
+    elif kind == "gw_transfers":
+        def move(label: str, x: dict) -> None:
+            extra = f", {x['chip']}" if x.get("chip") else (f", штраф −{x['hit']}" if x.get("hit") else "")
+            add(f"{label}: {x.get('team')} ({x.get('manager')}){extra}", lambda t: f"<b>{esc(t)}</b>")
+            add(f"{x.get('out')} ({x.get('out_points')}) → {x.get('in')} ({x.get('in_points')}) = {sign(x.get('gain'))}")
+        for label, k in (("Трансфер тура", "best"), ("Провал тура", "worst")):
+            if isinstance(p.get(k), dict):
+                move(label, p[k])
+                lines.append("")
+        top = [t for t in (p.get("top") or []) if isinstance(t, dict)]
+        if top:
+            add("Лучший баланс тура:", lambda t: f"<b>{esc(t)}</b>")
+            for i, t in enumerate(top, 1):
+                add(f"{i}. {t.get('team')} — {sign(t.get('balance'))}")
+            lines.append("")
+        add(post.get("body") or "")
     elif kind == "gw_preview":
         add(post.get("body") or "")
         matches = [x for x in (p.get("matches") or []) if isinstance(x, dict)]
