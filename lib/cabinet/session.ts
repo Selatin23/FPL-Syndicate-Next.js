@@ -1,9 +1,13 @@
 import 'server-only';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { cookies } from 'next/headers';
+import { cache } from 'react';
 import { serviceKey } from './admin';
+import { getStore } from './store';
 
-// Сессия кабинета — подписанная cookie: «entry_id.срок.подпись».
+// Сессия кабинета — подписанная cookie: «entry_id.срок.выдана.подпись».
+// «выдана» нужна для смены PIN: сессии, выданные до смены, больше не действуют.
+// Старые cookie без неё («entry_id.срок.подпись») считаются выданными в 0.
 // Подпись HMAC-SHA256 на ключе, выведенном из SUPABASE_SERVICE_ROLE_KEY,
 // поэтому отдельный секрет в Vercel заводить не нужно. Смена ключа Supabase
 // разлогинивает всех. Cookie httpOnly: из JavaScript страницы её не прочитать.
@@ -23,27 +27,45 @@ function sign(payload: string): string {
 }
 
 export function encodeSession(entryId: number, now = Date.now()): string {
-  const exp = Math.floor(now / 1000) + MAX_AGE_SECONDS;
-  const payload = `${entryId}.${exp}`;
+  const iat = Math.floor(now / 1000);
+  const payload = `${entryId}.${iat + MAX_AGE_SECONDS}.${iat}`;
   return `${payload}.${sign(payload)}`;
 }
 
-export function decodeSession(value: string | undefined, now = Date.now()): number | null {
+export interface Session { entryId: number; issuedAt: number }
+
+export function decodeSession(value: string | undefined, now = Date.now()): Session | null {
   if (!value) return null;
   const parts = value.split('.');
-  if (parts.length !== 3) return null;
-  const [id, exp, sig] = parts;
-  if (!/^\d{1,12}$/.test(id) || !/^\d{1,12}$/.test(exp)) return null;
-  const expected = Buffer.from(sign(`${id}.${exp}`));
+  if (parts.length !== 3 && parts.length !== 4) return null;
+  const sig = parts.pop()!;
+  if (!parts.every((p) => /^\d{1,12}$/.test(p))) return null;
+  const expected = Buffer.from(sign(parts.join('.')));
   const got = Buffer.from(sig);
   if (expected.length !== got.length || !timingSafeEqual(expected, got)) return null;
+  const [id, exp, iat = '0'] = parts;
   if (Number(exp) * 1000 < now) return null;
-  return Number(id);
+  return { entryId: Number(id), issuedAt: Number(iat) };
 }
+
+/** Сессия выдана после последней смены PIN? Иначе её открыли со старым PIN. */
+const sessionStillValid = cache(async (entryId: number, issuedAt: number): Promise<boolean> => {
+  const store = await getStore();
+  if (!store) return true;
+  try {
+    const pin = await store.pin(entryId);
+    return !pin || issuedAt >= Math.floor(pin.changedAt / 1000);
+  } catch (err) {
+    console.warn('[cabinet] не удалось проверить смену PIN:', err);
+    return false;
+  }
+});
 
 export async function sessionEntryId(): Promise<number | null> {
   const jar = await cookies();
-  return decodeSession(jar.get(SESSION_COOKIE)?.value);
+  const s = decodeSession(jar.get(SESSION_COOKIE)?.value);
+  if (!s) return null;
+  return (await sessionStillValid(s.entryId, s.issuedAt)) ? s.entryId : null;
 }
 
 export async function startSession(entryId: number): Promise<void> {

@@ -5,10 +5,12 @@ import { redirect } from 'next/navigation';
 import { getPrematch, getSiteContext } from '@/lib/data';
 import { buildPrematchQuestions, PREMATCH_REASON, prematchDedupeKey } from '@/lib/prematch';
 import { endSession, sessionEntryId, startSession } from '@/lib/cabinet/session';
-import { getStore, PostsLimitError } from '@/lib/cabinet/store';
+import { getStore, PinsUnavailableError, PostsLimitError } from '@/lib/cabinet/store';
+import { hashPin, newPinProblem, pinMatches } from '@/lib/cabinet/pin';
+import { isModerator } from '@/lib/cabinet/moderators';
 import { almatyDayStart, POINTS, POSTS_PER_DAY } from '@/lib/points';
 import { plural } from '@/lib/format';
-import { LIMITS, POST_CATEGORIES, POST_IMAGES, expectedPin, getCabinetUser, sniffImage } from '@/lib/cabinet';
+import { LIMITS, POST_CATEGORIES, POST_IMAGES, getCabinetUser, sniffImage } from '@/lib/cabinet';
 
 // Все записи кабинета идут только через эти серверные действия: браузер не
 // видит ни секретного ключа, ни запросов к Supabase. Next.js сам сверяет Origin
@@ -36,14 +38,70 @@ export async function login(_prev: FormState, fd: FormData): Promise<FormState> 
   const manager = await store.manager(entryId);
   if (!manager) return { error: 'Менеджер не найден.' };
 
-  const result = await store.loginAttempt(entryId, pin === expectedPin(entryId));
-  if (result === 'locked') {
-    return { error: 'Слишком много неверных попыток. Вход в этот кабинет временно закрыт, попробуйте через 15 минут.' };
-  }
+  const own = await store.pin(entryId);
+  const result = await store.loginAttempt(entryId, await pinMatches(entryId, pin, own?.hash ?? null));
+  if (result === 'locked') return { error: LOCKED };
   if (result === 'wrong') return { error: 'Неверный PIN.' };
 
   await startSession(entryId);
   redirect('/cabinet');
+}
+
+const LOCKED = 'Слишком много неверных попыток. Вход в этот кабинет временно закрыт, попробуйте через 15 минут.';
+const PINS_OFF = 'Смена PIN ещё не включена: владельцу сайта нужно применить миграцию в базе.';
+
+/** Смена PIN: текущий PIN (свой или по ID) + новый дважды. В базе — только хеш. */
+export async function changePin(_prev: FormState, fd: FormData): Promise<FormState> {
+  const user = await getCabinetUser();
+  if (!user) return { error: 'Сессия закончилась, войдите заново.' };
+  const { store, manager } = user;
+  const me = manager.entry_id;
+  const current = text(fd, 'current').replace(/\D/g, '');
+  const next = text(fd, 'next').replace(/\D/g, '');
+  const repeat = text(fd, 'repeat').replace(/\D/g, '');
+  if (current.length !== 4) return { error: 'Введите текущий PIN — 4 цифры.' };
+  const problem = newPinProblem(me, next, repeat);
+  if (problem) return { error: problem };
+
+  // Неверный текущий PIN считается неудачной попыткой входа: подбирать его
+  // через эту форму так же бесполезно, как через вход.
+  const own = await store.pin(me);
+  const result = await store.loginAttempt(me, await pinMatches(me, current, own?.hash ?? null));
+  if (result === 'locked') return { error: LOCKED };
+  if (result === 'wrong') return { error: 'Текущий PIN неверный.' };
+  if (next === current) return { error: 'Новый PIN совпадает с текущим.' };
+
+  try {
+    await store.setPin(me, await hashPin(next), me);
+  } catch (err) {
+    if (err instanceof PinsUnavailableError) return { error: PINS_OFF };
+    throw err;
+  }
+  // Старые сессии (в том числе на этом устройстве) больше не действуют — выдаём новую.
+  await startSession(me);
+  revalidatePath('/cabinet');
+  return { ok: true, message: 'PIN изменён. На других устройствах нужно будет войти заново с новым PIN.' };
+}
+
+/** Модератор сбрасывает чужой PIN к PIN по ID (последние 4 цифры) — если менеджер его забыл. */
+export async function resetPin(_prev: FormState, fd: FormData): Promise<FormState> {
+  const user = await getCabinetUser();
+  if (!user) return { error: 'Сессия закончилась, войдите заново.' };
+  if (!isModerator(user.manager.entry_id)) return { error: 'Сбрасывать PIN может только модератор.' };
+  const target = Number(text(fd, 'entry_id'));
+  if (!Number.isSafeInteger(target) || target <= 0) return { error: 'Выберите менеджера.' };
+  const manager = await user.store.manager(target);
+  if (!manager) return { error: 'Менеджер не найден.' };
+  if (target === user.manager.entry_id) return { error: 'Свой PIN меняйте в форме выше.' };
+  const own = await user.store.pin(target);
+  if (!own?.hash) return { error: `${manager.manager_name} не менял PIN — вход и так по последним 4 цифрам ID.` };
+  try {
+    await user.store.setPin(target, null, user.manager.entry_id);
+  } catch (err) {
+    if (err instanceof PinsUnavailableError) return { error: PINS_OFF };
+    throw err;
+  }
+  return { ok: true, message: `PIN сброшен: ${manager.manager_name} входит по последним 4 цифрам ID (${String(target).slice(-4).padStart(4, '0')}) и может задать новый.` };
 }
 
 export async function logout(): Promise<void> {

@@ -74,9 +74,22 @@ export interface PostEdit {
 /** Лимит постов в день сработал в базе (триггер manager_post_limit). */
 export class PostsLimitError extends Error {}
 
+/** Свой PIN менеджера. hash null — PIN сброшен к PIN по ID. changedAt — мс. */
+export interface PinState {
+  hash: string | null;
+  changedAt: number;
+}
+
+/** Таблицы cabinet_pins ещё нет (миграция 20261214150000_cabinet_pins.sql не применена). */
+export class PinsUnavailableError extends Error {}
+
 export interface Store {
   mode: 'live' | 'demo';
   loginAttempt(entryId: number, ok: boolean): Promise<LoginResult>;
+  /** Свой PIN менеджера. null — PIN не меняли (или таблицы ещё нет): действует PIN по ID. */
+  pin(entryId: number): Promise<PinState | null>;
+  /** Задать хеш своего PIN (null — сбросить к PIN по ID). by — кто менял. */
+  setPin(entryId: number, hash: string | null, by: number): Promise<number>;
   manager(entryId: number): Promise<Manager | null>;
   conferences(entryId: number): Promise<MyConference[]>;
   question(questionId: string): Promise<{ question: PressQuestion; conference: PressConference } | null>;
@@ -129,6 +142,11 @@ function must<T>(res: { data: T; error: { message: string } | null }, what: stri
   return res.data;
 }
 
+/** Таблицы нет: Postgres 42P01 или PostgREST PGRST205 (нет в кэше схемы). */
+function isMissingTable(err: { code?: string; message: string }): boolean {
+  return err.code === '42P01' || err.code === 'PGRST205' || /cabinet_pins/.test(err.message) && /not find|does not exist/.test(err.message);
+}
+
 function liveStore(sb: SupabaseClient): Store {
   return {
     mode: 'live',
@@ -136,6 +154,24 @@ function liveStore(sb: SupabaseClient): Store {
       const res = await sb.rpc('cabinet_login_attempt', { p_entry_id: entryId, p_ok: ok });
       const v = must(res, 'cabinet_login_attempt') as string;
       return v === 'ok' || v === 'locked' ? v : 'wrong';
+    },
+    async pin(entryId) {
+      const res = await sb.from('cabinet_pins').select('pin_hash, changed_at').eq('entry_id', entryId).maybeSingle();
+      if (res.error) {
+        if (isMissingTable(res.error)) return null;
+        throw new Error(`cabinet_pins: ${res.error.message}`);
+      }
+      return res.data ? { hash: res.data.pin_hash as string | null, changedAt: Date.parse(res.data.changed_at as string) } : null;
+    },
+    async setPin(entryId, hash, by) {
+      const changedAt = new Date();
+      const res = await sb.from('cabinet_pins')
+        .upsert({ entry_id: entryId, pin_hash: hash, changed_at: changedAt.toISOString(), changed_by: by }, { onConflict: 'entry_id' });
+      if (res.error) {
+        if (isMissingTable(res.error)) throw new PinsUnavailableError(res.error.message);
+        throw new Error(`cabinet_pins: ${res.error.message}`);
+      }
+      return changedAt.getTime();
     },
     async manager(entryId) {
       const res = await sb.from('managers').select('*').eq('entry_id', entryId).maybeSingle();
@@ -350,6 +386,7 @@ function liveStore(sb: SupabaseClient): Store {
 // На globalThis: страницы, серверные действия и /api/likes собираются в разные бандлы.
 type DemoState = {
   guard: Map<number, { fails: number; level: number; until: number }>;
+  pins: Map<number, PinState>;
   likes: Set<string>;
   votes: Map<string, Map<string, { choice: string; ip: string }>>; // post -> voter -> голос
   ledger: PointsEntry[]; // начисления за посты и ответы, сделанные в демо
@@ -358,7 +395,8 @@ type DemoState = {
   champions: Map<string, Map<number, number>>; // лига -> прогнозист -> чемпион
 };
 const g = globalThis as typeof globalThis & { __fplCabinetDemo?: DemoState };
-const demo: DemoState = (g.__fplCabinetDemo ??= { guard: new Map(), likes: new Set(), votes: new Map(), ledger: [], pendingPosts: new Map(), comments: new Map(), champions: new Map() });
+const demo: DemoState = (g.__fplCabinetDemo ??= { guard: new Map(), pins: new Map(), likes: new Set(), votes: new Map(), ledger: [], pendingPosts: new Map(), comments: new Map(), champions: new Map() });
+demo.pins ??= new Map();
 demo.votes ??= new Map(); // состояние могло остаться от прошлой версии (hot reload)
 demo.ledger ??= [];
 demo.pendingPosts ??= new Map();
@@ -446,6 +484,14 @@ function demoStore(): Store {
       }
       st.fails += 1;
       return 'wrong';
+    },
+    async pin(entryId) {
+      return demo.pins.get(entryId) ?? null;
+    },
+    async setPin(entryId, hash) {
+      const changedAt = Date.now();
+      demo.pins.set(entryId, { hash, changedAt });
+      return changedAt;
     },
     async manager(entryId) {
       return db().managers.find((m) => m.entry_id === entryId) ?? null;

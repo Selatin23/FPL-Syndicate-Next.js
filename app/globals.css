@@ -364,6 +364,8 @@ a.list-row:hover { background: var(--card); color: var(--text); }
 select.input { appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
   background-position: calc(100% - 18px) 50%, calc(100% - 13px) 50%; background-size: 5px 5px; background-repeat: no-repeat; padding-right: 32px; }
 .input-pin { font: 700 22px var(--font-display); letter-spacing: 8px; max-width: 160px; }
+.pin-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.pin-grid .input-pin { max-width: none; width: 100%; min-width: 0; }
 .textarea { resize: vertical; line-height: 1.45; }
 .form-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .btn-inline { flex: none; }
