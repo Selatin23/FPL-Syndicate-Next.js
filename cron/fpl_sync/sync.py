@@ -23,6 +23,7 @@ from .feed import (
     fixture_progress, hot_matches, live_key,
 )
 from . import journalist
+from . import transfers as transfers_mod
 from .push import notify as push_notify
 from .telegram import publish as telegram_publish
 from .roster import load_roster_source
@@ -381,6 +382,27 @@ def _sync(cfg, db: Supabase, errors: list[str]) -> dict:
             db.upsert("press_questions", [{k: v for k, v in q.items() if k != "options"} for q in feed.questions],
                       "conference_id,position", ignore_duplicates=True)
         db.upsert("feed_posts", feed.posts, "dedupe_key", ignore_duplicates=True)
+
+        # Лучшие и худшие трансферы тура: один пост, когда FPL закрыл тур.
+        # 180 запросов к FPL, поэтому сначала проверяем, нет ли поста уже.
+        try:
+            key = transfers_mod.post_key(season_id, last_checked)
+            if not db.select("feed_posts", {"dedupe_key": f"eq.{key}", "select": "id"}):
+                tpost = transfers_mod.fetch_and_build(
+                    season_id=season_id, gw=last_checked, ids=ids, managers=managers,
+                    costs={e: {g: int(h.get("event_transfers_cost") or 0) for g, h in hist_rows[e].items()} for e in ids},
+                    chips={e: {c["event"]: c["name"] for c in histories[e].get("chips", []) or []
+                               if c.get("event") and c.get("name")} for e in ids},
+                    elements=elements, fetch_transfers=fpl.entry_transfers, fetch_live=fpl.event_live,
+                    parallel_map=fpl.parallel_map, workers=cfg.fpl_max_workers, errors=errors,
+                )
+                if tpost:
+                    db.upsert("feed_posts", [tpost], "dedupe_key", ignore_duplicates=True)
+        except Exception as exc:  # noqa: BLE001 — пост не должен ронять синк
+            msg = f"трансферы GW{last_checked}: {type(exc).__name__}: {exc}"
+            if "feed_posts_kind_check" in str(exc):
+                msg += " (примените миграцию 20261214120000_gw_transfers.sql)"
+            errors.append(msg[:300])
 
     # --- Анонсы предстоящего тура: превью и дерби с голосованием -------------
     # Один раз на тур (dedupe_key), когда прошлый тур закрыт FPL или до дедлайна

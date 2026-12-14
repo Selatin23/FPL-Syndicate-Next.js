@@ -179,7 +179,8 @@ export type FeedKind =
   | 'gw_preview'
   | 'derby'
   | 'gw_live'
-  | 'journalist';
+  | 'journalist'
+  | 'gw_transfers';
 
 export interface FeedPost {
   id: string;

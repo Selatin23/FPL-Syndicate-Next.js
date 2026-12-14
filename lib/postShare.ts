@@ -18,6 +18,7 @@ export const KIND_TAG: Record<string, string> = {
   derby: 'Дерби тура',
   gw_live: 'Live тура',
   journalist: 'Колонка обозревателя',
+  gw_transfers: 'Трансферы тура',
 };
 
 export const n = (v: unknown) => (typeof v === 'number' ? v : Number(v));
@@ -155,6 +156,17 @@ export function shareText(item: FeedItem): { title: string; description: string 
           forecast ? `Мнение обозревателя: ${forecast}` : ''),
       };
     }
+    case 'gw_transfers': {
+      const best = transferMove(p.best), worst = transferMove(p.worst);
+      return {
+        title: best ? `Трансфер GW${post.gw}: ${best.out} → ${best.in}, ${signed(best.gain)}` : `Трансферы GW${post.gw}`,
+        description: join(
+          best ? `${best.team} (${best.manager}).` : '',
+          worst ? `Провал тура: ${worst.out} → ${worst.in}, ${signed(worst.gain)} у ${worst.team}.` : '',
+          body,
+        ),
+      };
+    }
     case 'squid_update':
       return {
         title: `Игра в кальмара: в живых ${fmtInt(n(p.alive))} из ${fmtInt(n(p.total) || 180)}`,
@@ -191,4 +203,36 @@ export function postImages(p: Record<string, unknown>): string[] {
     .map((x) => (typeof x === 'string' ? x : ''))
     .filter((x) => /^(https:|data:image\/(png|jpeg|gif|webp);)/.test(x))
     .slice(0, 3);
+}
+
+/** +5 / −3 / 0 с типографским минусом. */
+export function signed(v: number): string {
+  return v > 0 ? `+${v}` : v < 0 ? `−${Math.abs(v)}` : '0';
+}
+
+/** Трансфер из поста gw_transfers: кого продал, кого купил, сколько очков принёс. */
+export interface TransferMove {
+  entryId: number;
+  team: string;
+  manager: string;
+  league: string;
+  out: string;
+  outPoints: number;
+  in: string;
+  inPoints: number;
+  gain: number;
+  chip: string;
+  hit: number;
+}
+
+export function transferMove(v: unknown): TransferMove | null {
+  if (!v || typeof v !== 'object') return null;
+  const o = v as Record<string, unknown>;
+  const id = n(o.entry_id);
+  if (!Number.isFinite(id)) return null;
+  return {
+    entryId: id, team: s(o.team), manager: s(o.manager), league: s(o.league),
+    out: s(o.out), outPoints: n(o.out_points) || 0, in: s(o.in), inPoints: n(o.in_points) || 0,
+    gain: n(o.gain) || 0, chip: s(o.chip), hit: n(o.hit) || 0,
+  };
 }

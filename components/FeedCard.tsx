@@ -13,7 +13,7 @@ import { ShareButton } from './ShareButton';
 import { LikeButton } from './LikeButton';
 import { PostActions } from './PostActions';
 import { ModerationBar } from './ModerationBar';
-import { shareText } from '@/lib/postShare';
+import { shareText, signed, transferMove, type TransferMove } from '@/lib/postShare';
 
 /** Сторона матча в анонсе: { entry_id, team, manager, position, h2h_points, form }. */
 interface PreviewSide {
@@ -351,6 +351,69 @@ export function FeedCard({ item, now }: { item: FeedItem; now: number }) {
     );
   }
 
+  // --- Лучшие и худшие трансферы тура (cron/fpl_sync/transfers.py) -----------
+  if (post.kind === 'gw_transfers') {
+    const best = transferMove(p.best), worst = transferMove(p.worst);
+    const top = (Array.isArray(p.top) ? p.top : []).map((x) => x as Record<string, unknown>);
+    const season = (Array.isArray(p.season) ? p.season : []).map((x) => x as Record<string, unknown>);
+    const popular = (Array.isArray(p.popular_in) ? p.popular_in : []).map((x) => x as Record<string, unknown>);
+    const hits = n(p.hits_total) || 0;
+    const balanceRow = (x: Record<string, unknown>, i: number, sub: string) => {
+      const id = n(x.entry_id), mg = m(id), bal = n(x.balance) || 0;
+      return (
+        <li key={id}>
+          <Link href={`/managers/${id}`} className="live-row">
+            <span className="live-pos">{i + 1}</span>
+            {mg && <Avatar manager={mg} size={32} />}
+            <span className="live-who">
+              <span className="person-name">{s(x.team)}</span>
+              <span className="meta">{sub}</span>
+            </span>
+            <span className={`live-pts tr-bal${bal < 0 ? ' tr-minus' : ''}`}>{signed(bal)}</span>
+          </Link>
+        </li>
+      );
+    };
+    const count = (x: Record<string, unknown>) => {
+      const t = n(x.transfers) || 0, h = n(x.hit ?? x.hits) || 0;
+      return `${t} ${plural(t, 'трансфер', 'трансфера', 'трансферов')}${h ? ` · штраф −${h}` : ''}`;
+    };
+    return (
+      <article className="card">
+        <SyndicateHead title="Синдикат" sub={`автопост · ${when}`} />
+        <div className="panel">
+          <div className="kicker">GW{post.gw} · ТРАНСФЕРЫ ТУРА</div>
+          {best && <TransferCard label="Трансфер тура" move={best} manager={m(best.entryId)} />}
+          {worst && <TransferCard label="Провал тура" move={worst} manager={m(worst.entryId)} bad />}
+          {top.length > 0 && (
+            <div className="tr-block">
+              <div className="tr-label">Лучший баланс тура</div>
+              <ol className="live-top" aria-label="Лучший баланс трансферов в туре">
+                {top.map((x, i) => balanceRow(x, i, count(x)))}
+              </ol>
+            </div>
+          )}
+          <div className="stats3">
+            <Stat label="Трансферов" value={fmtInt(n(p.transfers_total) || 0)} />
+            <Stat label="Штрафы" value={hits ? `−${fmtInt(hits)}` : '0'} />
+            <Stat label={popular[0] ? `Хит покупок ×${s(popular[0].count)}` : 'Хит покупок'} value={popular[0] ? s(popular[0].name) : '—'} />
+          </div>
+          {season.length > 0 && (
+            <details className="tr-season">
+              <summary>Лучшие трансферщики сезона</summary>
+              <ol className="live-top">
+                {season.map((x, i) => balanceRow(x, i, count(x)))}
+              </ol>
+            </details>
+          )}
+        </div>
+        {post.body && <p className="card-body">{post.body}</p>}
+        <div className="column-note">Очки футболистов за тур без капитанского множителя. Баланс учитывает штраф FPL; туры Wildcard и Free Hit в рейтинг не входят.</div>
+        <Actions item={item} />
+      </article>
+    );
+  }
+
   // --- Итоги тура --------------------------------------------------------
   if (post.kind === 'gw_summary') {
     const top = m(post.entry_id);
@@ -504,6 +567,30 @@ function Side({ manager, team, sub }: { manager: Manager | undefined; team: stri
   return manager
     ? <Link href={`/managers/${manager.entry_id}`} className="side">{content}</Link>
     : <div className="side">{content}</div>;
+}
+
+function TransferCard({ label, move, manager, bad }: { label: string; move: TransferMove; manager: Manager | undefined; bad?: boolean }) {
+  const extra = move.chip || (move.hit ? `штраф −${move.hit}` : '');
+  return (
+    <div className={`tr-card${bad ? ' tr-card-bad' : ''}`}>
+      <div className="tr-card-top">
+        <span className="tr-label">{label}</span>
+        <span className="tr-gain">{signed(move.gain)}</span>
+      </div>
+      <div className="tr-move" aria-label={`Продал ${move.out}, купил ${move.in}`}>
+        <span className="tr-out">{move.out} <b>{move.outPoints}</b></span>
+        <span className="tr-arrow" aria-hidden>→</span>
+        <span className="tr-in">{move.in} <b>{move.inPoints}</b></span>
+      </div>
+      <Link href={`/managers/${move.entryId}`} className="person">
+        {manager && <Avatar manager={manager} size={32} />}
+        <span>
+          <span className="person-name">{move.team}</span>
+          <span className="meta">{move.manager}{move.league ? ` · ${leagueDisplayName(move.league)}` : ''}{extra ? ` · ${extra}` : ''}</span>
+        </span>
+      </Link>
+    </div>
+  );
 }
 
 function DerbySide({ manager, side, line }: { manager: Manager | undefined; side: PreviewSide; line: string }) {
