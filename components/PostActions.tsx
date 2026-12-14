@@ -13,6 +13,7 @@ const MAX = 500;
 interface Thread {
   available: boolean;
   me: number | null;
+  moderator?: boolean;
   comments: PostComment[];
 }
 
@@ -80,7 +81,7 @@ export function PostActions({ postId, count, like, share }: { postId: string; co
 }
 
 function ThreadView({ postId, thread, onChange }: { postId: string; thread: Thread; onChange: (c: PostComment[]) => void }) {
-  const { comments, me } = thread;
+  const { comments, me, moderator } = thread;
   const [text, setText] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, start] = useTransition();
@@ -122,7 +123,7 @@ function ThreadView({ postId, thread, onChange }: { postId: string; thread: Thre
                     ? <Link href={`/managers/${c.entry_id}`} className="comment-name plain-link">{c.author.manager_name}</Link>
                     : <span className="comment-name">Менеджер</span>}
                   <span className="meta">{timeAgo(c.created_at, now)}</span>
-                  {me === c.entry_id && (
+                  {(me === c.entry_id || moderator) && (
                     <button type="button" className="link-btn comment-del" onClick={() => remove(c.id)} disabled={busy}>Удалить</button>
                   )}
                 </div>

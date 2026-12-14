@@ -65,6 +65,12 @@ export type CommentStatus = 'ok' | 'not_found' | 'too_fast' | 'limit';
 /** Лимиты комментариев. Дублируют триггер post_comment_limit в базе. */
 export const COMMENT_LIMITS = { perDay: 30, gapSeconds: 15, length: 500 } as const;
 
+export interface PostEdit {
+  title?: string;
+  body: string | null;
+  by: number;
+}
+
 /** Лимит постов в день сработал в базе (триггер manager_post_limit). */
 export class PostsLimitError extends Error {}
 
@@ -96,8 +102,12 @@ export interface Store {
   /** Видимые комментарии поста, старые сверху. null — таблицы ещё нет (миграция не применена). */
   comments(postId: string, limit: number): Promise<PostComment[] | null>;
   addComment(postId: string, entryId: number, body: string): Promise<{ status: CommentStatus; comment?: PostComment }>;
-  /** Удалить свой комментарий. false — не найден или чужой. */
-  deleteComment(commentId: string, entryId: number): Promise<boolean>;
+  /** Удалить свой комментарий (entryId null — любой, для модератора). false — не найден или чужой. */
+  deleteComment(commentId: string, entryId: number | null): Promise<boolean>;
+  /** Модерация: правка заголовка и текста поста. false — поста нет. */
+  editPost(postId: string, edit: PostEdit): Promise<boolean>;
+  /** Модерация: скрыть пост из ленты (строка остаётся — синк не создаст пост заново). */
+  hidePost(postId: string, by: number): Promise<boolean>;
   /** Баланс и последние начисления. null — журнала очков ещё нет в базе. */
   points(entryId: number, historyLimit: number): Promise<MyPoints | null>;
 }
@@ -296,8 +306,31 @@ function liveStore(sb: SupabaseClient): Store {
     },
     async deleteComment(commentId, entryId) {
       if (!UUID.test(commentId)) return false;
-      const res = await sb.from('post_comments').delete().eq('id', commentId).eq('entry_id', entryId).select('id');
+      let q = sb.from('post_comments').delete().eq('id', commentId);
+      if (entryId !== null) q = q.eq('entry_id', entryId);
+      const res = await q.select('id');
       return (must(res, 'post_comments delete') as { id: string }[]).length > 0;
+    },
+    async editPost(postId, edit) {
+      if (!UUID.test(postId)) return false;
+      const cur = must(await sb.from('feed_posts').select('payload').eq('id', postId).maybeSingle(), 'feed_posts') as
+        { payload: Record<string, unknown> | null } | null;
+      if (!cur) return false;
+      // edited_at в payload: по нему синк находит правленые посты и правит их в Telegram
+      const payload = { ...(cur.payload ?? {}), edited_at: new Date().toISOString(), edited_by: edit.by };
+      const patch: Record<string, unknown> = { body: edit.body, payload };
+      if (edit.title !== undefined) patch.title = edit.title;
+      must(await sb.from('feed_posts').update(patch).eq('id', postId), 'feed_posts update');
+      return true;
+    },
+    async hidePost(postId, by) {
+      if (!UUID.test(postId)) return false;
+      const cur = must(await sb.from('feed_posts').select('payload').eq('id', postId).maybeSingle(), 'feed_posts') as
+        { payload: Record<string, unknown> | null } | null;
+      if (!cur) return false;
+      const payload = { ...(cur.payload ?? {}), hidden_at: new Date().toISOString(), hidden_by: by };
+      must(await sb.from('feed_posts').update({ is_hidden: true, payload }).eq('id', postId), 'feed_posts update');
+      return true;
     },
     async points(entryId, historyLimit) {
       const [totals, history] = await Promise.all([
@@ -567,7 +600,7 @@ function demoStore(): Store {
     },
     async deleteComment(commentId, entryId) {
       for (const [postId, thread] of demo.comments) {
-        const i = thread.findIndex((c) => c.id === commentId && c.entry_id === entryId);
+        const i = thread.findIndex((c) => c.id === commentId && (entryId === null || c.entry_id === entryId));
         if (i < 0) continue;
         thread.splice(i, 1);
         const post = db().feed_posts.find((p) => p.id === postId);
@@ -575,6 +608,21 @@ function demoStore(): Store {
         return true;
       }
       return false;
+    },
+    async editPost(postId, edit) {
+      const post = db().feed_posts.find((p) => p.id === postId);
+      if (!post) return false;
+      post.body = edit.body;
+      if (edit.title !== undefined) post.title = edit.title;
+      post.payload = { ...post.payload, edited_at: new Date().toISOString(), edited_by: edit.by };
+      return true;
+    },
+    async hidePost(postId) {
+      const posts = db().feed_posts;
+      const i = posts.findIndex((p) => p.id === postId);
+      if (i < 0) return false;
+      posts.splice(i, 1);
+      return true;
     },
     async points(entryId, historyLimit) {
       const base = db().points_totals.find((t) => t.entry_id === entryId);

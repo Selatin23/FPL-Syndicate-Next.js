@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { sessionEntryId } from '@/lib/cabinet/session';
 import { COMMENT_LIMITS, getStore } from '@/lib/cabinet/store';
+import { isModerator } from '@/lib/cabinet/moderators';
 import type { PostComment } from '@/lib/types';
 
 // Комментарии пишут только менеджеры, вошедшие в кабинет. Серверное действие:
@@ -40,7 +41,8 @@ export async function deleteComment(commentId: string): Promise<{ ok: boolean }>
   const store = await getStore();
   const entryId = store ? await sessionEntryId() : null;
   if (!store || entryId === null) return { ok: false };
-  const ok = await store.deleteComment(commentId, entryId);
+  // Модератор удаляет любой комментарий, остальные — только свои
+  const ok = await store.deleteComment(commentId, isModerator(entryId) ? null : entryId);
   if (ok) revalidatePath('/');
   return { ok };
 }
