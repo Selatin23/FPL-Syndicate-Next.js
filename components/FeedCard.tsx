@@ -315,7 +315,7 @@ export function FeedCard({ item, now }: { item: FeedItem; now: number }) {
           <div className="kicker">{(s(p.rubric) || 'Колонка').toUpperCase()}{league ? ` · ЛИГА ${leagueDisplayName(league.name).toUpperCase()}` : ''}</div>
           <h3 className="column-title">{post.title}</h3>
           {highlights.length > 0 && (
-            <div className="stats3">
+            <div className="stats-fluid">
               {highlights.map((h, i) => <Stat key={i} label={s(h.label)} value={s(h.value)} />)}
             </div>
           )}
