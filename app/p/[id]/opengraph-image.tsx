@@ -218,6 +218,29 @@ function Body({ item, image, more }: { item: FeedItem; image: string | null; mor
         </div>
       );
     }
+    case 'insider': {
+      const src = (p.source && typeof p.source === 'object' ? p.source : {}) as Record<string, unknown>;
+      const xi = p.rubric === 'overpowered_xi';
+      return (
+        <div style={{ display: 'flex', flexDirection: 'column' }}>
+          <Kicker text={`Syndicate Insider · ${s(p.rubric_title)}`} />
+          <Headline text={post.title} />
+          {p.rubric === 'fdr' && (
+            <div style={{ display: 'flex', marginTop: 18, fontSize: 28, color: C.text2 }}>
+              <Fact label="Туры" value={`GW${s(p.gw_from)}–${s(p.gw_to)}`} />
+            </div>
+          )}
+          {xi && (
+            <div style={{ display: 'flex', marginTop: 18, fontSize: 28, color: C.text2 }}>
+              <Fact label="xP" value={s(p.total_xp)} />
+              <Fact label="Капитан" value={s(p.captain)} />
+              <Fact label="Вице" value={s(p.vice)} />
+            </div>
+          )}
+          <div style={{ display: 'flex', marginTop: 18, fontSize: 24, color: C.muted }}>{`Источник: ${s(src.name) || 'WassupFPL'}`}</div>
+        </div>
+      );
+    }
     case 'gw_preview': {
       const matches = (Array.isArray(p.matches) ? p.matches : [])
         .map((x) => x as Record<string, unknown>)

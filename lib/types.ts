@@ -180,7 +180,8 @@ export type FeedKind =
   | 'derby'
   | 'gw_live'
   | 'journalist'
-  | 'gw_transfers';
+  | 'gw_transfers'
+  | 'insider';
 
 export interface FeedPost {
   id: string;

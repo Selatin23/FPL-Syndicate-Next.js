@@ -55,13 +55,13 @@ EMOJI = {
     "gw_summary": "🏁", "h2h_rout": "💥", "league_leader": "👑", "squid_update": "🦑",
     "squid_winner": "🦑", "press_conference": "🎙", "announcement": "📣", "manager_post": "✍️",
     "gw_preview": "📅", "derby": "⚔️", "gw_live": "🔴", "journalist": "🖋",
-    "gw_transfers": "🔁",
+    "gw_transfers": "🔁", "insider": "🕵️",
 }
 HASHTAG = {
     "gw_summary": "итоги", "h2h_rout": "разгром", "league_leader": "лидер", "squid_update": "кальмар",
     "squid_winner": "кальмар", "press_conference": "пресс", "announcement": "объявление",
     "manager_post": "менеджеры", "gw_preview": "анонс", "derby": "дерби", "gw_live": "live",
-    "journalist": "колонка", "gw_transfers": "трансферы",
+    "journalist": "колонка", "gw_transfers": "трансферы", "insider": "insider",
 }
 VOTE_KINDS = ("gw_preview", "derby")
 
@@ -194,6 +194,41 @@ def caption(post: dict, *, managers: dict[int, dict] | None = None,
                 add(f"{i}. {t.get('team')} — {sign(t.get('balance'))}")
             lines.append("")
         add(post.get("body") or "")
+    elif kind == "insider":
+        # Источник обязателен: строку с ним резервируем заранее, чтобы она не обрезалась
+        src = p.get("source") if isinstance(p.get("source"), dict) else {}
+        budget -= 60
+        add(f"Syndicate Insider · {p.get('rubric_title') or ''}".rstrip(" ·"), lambda t: f"<i>{esc(t)}</i>")
+        lines.append("")
+        if p.get("rubric") == "overpowered_xi":
+            add(f"xP состава: {p.get('total_xp')} · Капитан: {p.get('captain')} · Вице: {p.get('vice')}",
+                lambda t: f"<b>{esc(t)}</b>")
+            players = [x for x in (p.get("players") or []) if isinstance(x, dict)]
+            for pos in ("GKP", "DEF", "MID", "FWD"):
+                row = [f"{x.get('name')} {x.get('xp')}" for x in players if x.get("position") == pos]
+                if row:
+                    add(f"{pos}: " + ", ".join(row))
+            lines.append("")
+            add(post.get("body") or "")
+            if p.get("no_budget_limit"):
+                add("Состав подобран без бюджетного ограничения FPL.", lambda t: f"<i>{esc(t)}</i>")
+        elif p.get("rubric") == "fdr":
+            add(f"Туры GW{p.get('gw_from')}–{p.get('gw_to')}, средний FDR (1 — легко, 5 — тяжело)",
+                lambda t: f"<i>{esc(t)}</i>")
+            for label, k in (("Лёгкий календарь", "easy"), ("Сложный календарь", "hard"), ("Присмотреться", "watch")):
+                rows = [r for r in (p.get(k) or []) if isinstance(r, dict)]
+                if rows:
+                    add(f"{label}: " + ", ".join(f"{r.get('name')} {r.get('avg')}" for r in rows),
+                        lambda t: f"<b>{esc(t)}</b>")
+            lines.append("")
+            add(post.get("body") or "")
+        else:
+            for line in (post.get("body") or "").split("\n"):
+                add(f"• {line}" if line.strip() else "")
+        budget += 60
+        if src.get("url"):
+            lines.append("")
+            lines.append(f'Источник: <a href="{html.escape(str(src["url"]))}">{esc(src.get("name") or "WassupFPL")}</a>')
     elif kind == "gw_preview":
         add(post.get("body") or "")
         matches = [x for x in (p.get("matches") or []) if isinstance(x, dict)]

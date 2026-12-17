@@ -356,6 +356,64 @@ function build(now: number): Db {
         },
         hoursAgo: 13,
       });
+      // Syndicate Insider (как insider.py в cron): Fit Returns и Overpowered XI по WassupFPL к следующему туру
+      const ng = gw + 1;
+      post({
+        id: `mock-insider-fit-${ng}`, gw: ng, kind: 'insider', title: `Fit Returns к GW${ng}: Mac Allister, Barcola, Adli`,
+        body: 'Mac Allister (LIV) — вернулся после дисквалификации и провёл яркий матч в Кубке лиги против Bournemouth.\n'
+          + 'Barcola (LIV) — вернулся после дисквалификации и вышел в старте в Кубке лиги против Bournemouth.\n'
+          + 'Adli (BOU) — готов к выезду на Anfield, несмотря на сколотый на прошлой неделе зуб.',
+        payload: {
+          rubric: 'fit_returns', rubric_title: 'Fit Returns', ai: true,
+          source: { name: 'WassupFPL', url: 'https://www.wassupfpl.com/press-conference' },
+          items: [
+            { team: 'LIV', player: 'Mac Allister', price: '£6.4m', ownership: '12.1%', note: 'Вернулся после дисквалификации и провёл яркий матч в Кубке лиги против Bournemouth.' },
+            { team: 'LIV', player: 'Barcola', note: 'Вернулся после дисквалификации и вышел в старте в Кубке лиги против Bournemouth.' },
+            { team: 'BOU', player: 'Adli', note: 'Готов к выезду на Anfield, несмотря на сколотый на прошлой неделе зуб.' },
+          ],
+        },
+        hoursAgo: 0.5,
+      });
+      const xi = (name: string, team: string, opponent: string, position: string, xp: number, captain = false, vice = false) =>
+        ({ name, team, opponent, position, xp, captain, vice });
+      post({
+        id: `mock-insider-xi-${ng}`, gw: ng, kind: 'insider', title: `Overpowered XI на GW${ng}: Haaland против HUL во главе состава`,
+        body: 'Haaland с 16.4 xP — главный выбор тура против HUL. Тройка BHA (De Cuyper, Groß, Costinha) получает IPS, '
+          + 'а Mateta с 7.5 xP — вице-капитан и лучший нападающий после Haaland.',
+        payload: {
+          rubric: 'overpowered_xi', rubric_title: 'Overpowered XI', ai: true,
+          source: { name: 'WassupFPL', url: 'https://www.wassupfpl.com/overpowered-11' },
+          formation: '3-5-2', total_xp: 79.7, captain: 'Haaland', vice: 'Mateta', no_budget_limit: true,
+          players: [
+            xi('Kelleher', 'BRE', 'NEW', 'GKP', 4.8), xi('De Cuyper', 'BHA', 'IPS', 'DEF', 6.6), xi('Bogle', 'LEE', 'FUL', 'DEF', 6.0),
+            xi('Costinha', 'BHA', 'IPS', 'DEF', 5.8), xi('Wirtz', 'LIV', 'TOT', 'MID', 6.9), xi('Gibbs-White', 'NFO', 'EVE', 'MID', 6.5),
+            xi('Groß', 'BHA', 'IPS', 'MID', 6.6), xi('Kluivert', 'BOU', 'COV', 'MID', 6.5), xi('Eze', 'ARS', 'MUN', 'MID', 6.1),
+            xi('Haaland', 'MCI', 'HUL', 'FWD', 16.4, true), xi('Mateta', 'CRY', 'SUN', 'FWD', 7.5, false, true),
+          ],
+        },
+        hoursAgo: 0.2,
+      });
+      const fx = (list: string) => list.split(' ').map((x, i) => {
+        const [opp, home, fdr] = x.split(':');
+        return { gw: ng + i, opp, home: home === 'h', fdr: Number(fdr) };
+      });
+      const club = (team: string, name: string, avg: number, list: string, extra: Record<string, unknown> = {}) =>
+        ({ team, name, avg, matches: list.split(' ').length, fixtures: fx(list), doubles: [], blanks: [], ...extra });
+      post({
+        id: `mock-insider-fdr-${ng}`, gw: ng, kind: 'insider', title: `FDR Snapshot GW${ng}–${ng + 4}: Brighton и Arsenal с лёгким календарём`,
+        body: 'У Brighton и Arsenal средний FDR 2.2 на пять туров: их игроков стоит рассматривать для трансферов. '
+          + 'Самый тяжёлый отрезок у Ipswich (4.4) и Wolves (4.2) — от их игроков лучше избавляться. Fulham с двойным туром — вариант на замену.',
+        payload: {
+          rubric: 'fdr', rubric_title: 'FDR Snapshot', ai: true, gw_from: ng, gw_to: ng + 4,
+          source: { name: 'Fantasy Premier League', url: 'https://fantasy.premierleague.com/fixtures' },
+          easy: [club('BHA', 'Brighton', 2.2, 'IPS:h:2 WOL:a:2 EVE:h:2 BRE:a:3 SUN:h:2'), club('ARS', 'Arsenal', 2.2, 'MUN:h:3 BUR:a:2 LEE:h:2 SUN:a:2 BOU:h:2'),
+            club('MCI', 'Man City', 2.4, 'HUL:h:2 WHU:a:3 FUL:h:2 EVE:a:2 TOT:h:3')],
+          hard: [club('IPS', 'Ipswich', 4.4, 'BHA:a:4 LIV:h:5 ARS:a:5 MCI:h:4 CHE:a:4'), club('WOL', 'Wolves', 4.2, 'MCI:a:5 BHA:h:4 ARS:h:4 LIV:a:5 NEW:h:3'),
+            club('SUN', 'Sunderland', 4.0, 'CRY:a:3 CHE:h:4 MUN:a:4 ARS:h:4 BHA:a:5')],
+          watch: [club('FUL', 'Fulham', 2.7, 'LEE:a:2 BOU:h:3 MCI:a:4 EVE:h:2 BUR:h:2 WHU:a:3', { doubles: [ng + 3], reason: 'double' })],
+        },
+        hoursAgo: 0.1,
+      });
       // Live-пост тура (как build_live_post в cron): после закрытия тура остаётся в ленте в финальном виде
       const ranked = [...gwPts].sort((x, y) => y[1] - x[1] || x[0] - y[0]);
       const bottom = ranked[ranked.length - 1];

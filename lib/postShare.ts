@@ -19,6 +19,7 @@ export const KIND_TAG: Record<string, string> = {
   gw_live: 'Live тура',
   journalist: 'Колонка обозревателя',
   gw_transfers: 'Трансферы тура',
+  insider: 'Syndicate Insider',
 };
 
 export const n = (v: unknown) => (typeof v === 'number' ? v : Number(v));
@@ -154,6 +155,19 @@ export function shareText(item: FeedItem): { title: string; description: string 
         title: post.title,
         description: join(`${s(p.rubric) || 'Колонка'} · ${s(p.author) || 'обозреватель'}.`, body,
           forecast ? `Мнение обозревателя: ${forecast}` : ''),
+      };
+    }
+    case 'insider': {
+      const src = (p.source && typeof p.source === 'object' ? p.source : {}) as Record<string, unknown>;
+      const xi = p.rubric === 'overpowered_xi';
+      return {
+        title: post.title,
+        description: join(
+          `Syndicate Insider · ${s(p.rubric_title)} · источник: ${s(src.name) || 'WassupFPL'}.`,
+          xi ? `xP состава ${fmtDec(n(p.total_xp))}, капитан ${s(p.captain)}, вице ${s(p.vice)}.` : '',
+          p.rubric === 'fdr' ? `Туры GW${s(p.gw_from)}–${s(p.gw_to)}.` : '',
+          body,
+        ),
       };
     }
     case 'gw_transfers': {

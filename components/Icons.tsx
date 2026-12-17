@@ -50,3 +50,6 @@ export const BellIcon = (p: P & { filled?: boolean }) => {
 export const IosShareIcon = (p: P) => (
   <Svg {...p}><path d="M12 3v12M8 7l4-4 4 4M6 11H5v10h14V11h-1" /></Svg>
 );
+export const InsiderIcon = (p: P) => (
+  <Svg strokeWidth={2} {...p}><path d="M3 11h18M6 11l1.5-6h9L18 11" /><circle cx="7.5" cy="16" r="3" /><circle cx="16.5" cy="16" r="3" /><path d="M10.5 16h3" /></Svg>
+);

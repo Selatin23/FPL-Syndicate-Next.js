@@ -22,7 +22,7 @@ from .feed import (
     DERBIES_PER_GW, LiveDerby, ManagerInfo, build_gw_feed, build_live_post, build_preview_feed,
     fixture_progress, hot_matches, live_key, preview_due,
 )
-from . import journalist
+from . import insider, journalist
 from . import transfers as transfers_mod
 from .push import notify as push_notify
 from .telegram import publish as telegram_publish
@@ -468,6 +468,22 @@ def _sync(cfg, db: Supabase, errors: list[str]) -> dict:
                 msg += " (примените миграцию 20261210180000_journalist.sql)"
             errors.append(msg[:300])
 
+    # Syndicate Insider: Fit Returns и Overpowered XI по WassupFPL к предстоящему туру.
+    tips: dict = {}
+    if nxt and nxt.get("deadline_time") and (cfg.gemini_api_key or cfg.dry_run):
+        try:
+            tips = insider.run(db, season_id=season_id, gw=nxt["id"],
+                               deadline=datetime.fromisoformat(nxt["deadline_time"].replace("Z", "+00:00")),
+                               api_key=cfg.gemini_api_key, model=cfg.gemini_model,
+                               teams=boot.get("teams") or [], fetch_fixtures=fpl.fixtures,
+                               last_gw=max((e["id"] for e in events), default=38))
+        except Exception as exc:  # noqa: BLE001 — рубрика не должна ронять синк
+            log.exception("Syndicate Insider упал")
+            msg = f"insider: {type(exc).__name__}: {exc}"
+            if "feed_posts_kind_check" in str(exc):
+                msg += " (примените миграцию 20261217120000_insider.sql)"
+            errors.append(msg[:300])
+
     # Просроченные пресс-конференции без ответа
     db.update("press_conferences", {"status": "eq.open", "answer_deadline": f"lt.{_now()}"}, {"status": "expired"})
 
@@ -506,7 +522,7 @@ def _sync(cfg, db: Supabase, errors: list[str]) -> dict:
         log.exception("Telegram упал")
         errors.append(f"telegram: {type(exc).__name__}: {exc}")
 
-    return {**pushed, **telegram, **columns, "season": season_id, "current_gw": current, "last_checked_gw": last_checked,
+    return {**pushed, **telegram, **columns, **tips, "season": season_id, "current_gw": current, "last_checked_gw": last_checked,
             "teams_loaded": len(ids), "teams_in_roster": len(roster.entry_ids),
             "predictions_settled": settled, "champions_settled": champions_settled}
 
