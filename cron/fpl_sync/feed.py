@@ -201,6 +201,25 @@ def build_gw_feed(
 POLL_OPTIONS = ["a", "draw", "b"]  # победа первой команды / ничья / победа второй
 DERBIES_PER_GW = 5  # топ-5 дерби тура во вкладке «Прогноз»; прогнозы на них приносят менеджерам очки
 PREVIEW_HOT_MATCHES = 5
+# Анонс и дерби следующего тура выходят через столько после закрытия прошлого
+# тура FPL: итоги и анонс не приходят одновременно (решение 16.12.2026).
+PREVIEW_DELAY = timedelta(hours=6)
+# Если до дедлайна осталось меньше этого, анонс выходит, даже если тур ещё не закрыт.
+PREVIEW_FALLBACK = timedelta(hours=24)
+
+
+def preview_due(*, now: datetime, deadline: datetime, prev_closed: bool,
+                closed_at: datetime | None) -> bool:
+    """Пора ли публиковать анонс тура. closed_at — когда синк заметил закрытие
+    прошлого тура (None — неизвестно, например в начале сезона: тогда сразу)."""
+    if now >= deadline:
+        return False
+    if deadline - now < PREVIEW_FALLBACK:
+        return True
+    if not prev_closed:
+        return False
+    return closed_at is None or now - closed_at >= PREVIEW_DELAY
+
 
 
 @dataclass

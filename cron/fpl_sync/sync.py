@@ -20,7 +20,7 @@ from .config import load_config
 from .constants import LEAGUE_BY_NAME, LEAGUES, PRIZE_LEAGUE, TOTAL_GWS
 from .feed import (
     DERBIES_PER_GW, LiveDerby, ManagerInfo, build_gw_feed, build_live_post, build_preview_feed,
-    fixture_progress, hot_matches, live_key,
+    fixture_progress, hot_matches, live_key, preview_due,
 )
 from . import journalist
 from . import transfers as transfers_mod
@@ -405,15 +405,17 @@ def _sync(cfg, db: Supabase, errors: list[str]) -> dict:
             errors.append(msg[:300])
 
     # --- Анонсы предстоящего тура: превью и дерби с голосованием -------------
-    # Один раз на тур (dedupe_key), когда прошлый тур закрыт FPL или до дедлайна
-    # осталось меньше суток. После дедлайна анонсы уже не создаются.
+    # Один раз на тур (dedupe_key): через PREVIEW_DELAY после того, как FPL
+    # закрыл прошлый тур (время поста «Итоги»), или когда до дедлайна осталось
+    # меньше суток. После дедлайна анонсы уже не создаются.
     nxt = next((e for e in events if e.get("is_next")), None)
     if nxt and nxt.get("deadline_time"):
         gw_next = nxt["id"]
         deadline_dt = datetime.fromisoformat(nxt["deadline_time"].replace("Z", "+00:00"))
         now = datetime.now(timezone.utc)
         prev_closed = current == 0 or last_checked >= current
-        if now < deadline_dt and (prev_closed or deadline_dt - now < timedelta(hours=24)):
+        closed_at = _gw_closed_at(db, season_id, last_checked) if prev_closed and last_checked else None
+        if preview_due(now=now, deadline=deadline_dt, prev_closed=prev_closed, closed_at=closed_at):
             recent = {e: sum(p for g, p in points[e].items() if current - 3 < g <= current) for e in ids}
             previews = build_preview_feed(
                 season_id=season_id, gw=gw_next, deadline=nxt["deadline_time"], managers=managers,
@@ -581,6 +583,14 @@ def _live_post(db: Supabase, season_id: str, events: list[dict], current: int, i
         closed=bool(ev.get("data_checked")),
     )
     return row
+
+
+def _gw_closed_at(db: Supabase, season_id: str, gw: int) -> datetime | None:
+    """Когда синк заметил, что FPL закрыл тур: время создания поста «Итоги GWn»."""
+    rows = db.select("feed_posts", {"select": "published_at",
+                                    "dedupe_key": f"eq.gw_summary:{season_id}:{gw}"}, max_rows=1)
+    at = rows[0].get("published_at") if rows else None
+    return datetime.fromisoformat(at.replace("Z", "+00:00")) if at else None
 
 
 def _now() -> str:

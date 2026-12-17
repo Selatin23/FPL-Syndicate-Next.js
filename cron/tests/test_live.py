@@ -133,3 +133,22 @@ def test_live_points_from_picks():
                        {"element": 12, "multiplier": 0}, {"element": 99, "multiplier": 1}],
              "entry_history": {"event_transfers_cost": 8}}
     assert fpl.live_points(picks, {10: 9, 11: 2, 12: 15}) == (29, 8)
+
+
+def test_preview_waits_six_hours_after_gw_closed():
+    from datetime import datetime, timedelta, timezone
+    from fpl_sync.feed import preview_due
+
+    closed = datetime(2026, 12, 15, 10, 0, tzinfo=timezone.utc)
+    deadline = closed + timedelta(days=4)
+    due = lambda now, **kw: preview_due(now=now, deadline=deadline, **{"prev_closed": True, "closed_at": closed, **kw})
+    assert not due(closed)
+    assert not due(closed + timedelta(hours=5, minutes=59))
+    assert due(closed + timedelta(hours=6))
+    assert due(closed, closed_at=None)                     # время закрытия неизвестно — сразу
+    assert not due(closed, prev_closed=False)              # тур не закрыт и до дедлайна далеко
+    assert due(deadline - timedelta(hours=23), prev_closed=False)  # меньше суток до дедлайна
+    assert not due(deadline)                               # после дедлайна — никогда
+    # закрыли поздно, до дедлайна меньше суток — не ждём 6 часов
+    late = deadline - timedelta(hours=20)
+    assert due(late, closed_at=late)
