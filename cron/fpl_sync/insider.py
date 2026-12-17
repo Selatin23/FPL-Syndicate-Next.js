@@ -315,10 +315,14 @@ def check_fit(raw: dict, text: str) -> tuple[list[dict], list[str]]:
     return out, errs
 
 
+def _lower_first(text: str) -> str:
+    return text[:1].lower() + text[1:] if text[:1].isupper() and not text[1:2].isupper() else text
+
+
 def fit_post(items: list[dict], gw: int) -> tuple[str, str]:
     n = len(items)
     title = f"Fit Returns к GW{gw}: " + (", ".join(i["player"] for i in items[:3]) + (f" и ещё {n - 3}" if n > 3 else ""))
-    body = "\n".join(f"{i['player']} ({i['team']}) — {i['note']}" for i in items)
+    body = "\n".join(f"{i['player']} ({i['team']}) — {_lower_first(i['note'])}" for i in items)
     return title, body
 
 
