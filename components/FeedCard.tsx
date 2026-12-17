@@ -357,6 +357,10 @@ export function FeedCard({ item, now }: { item: FeedItem; now: number }) {
     const srcName = s(src.name) || 'WassupFPL';
     const srcUrl = s(src.url);
     const xi = p.rubric === 'overpowered_xi';
+    const fdr = p.rubric === 'fdr';
+    const fdrBlocks = ([['easy', 'Лёгкий календарь'], ['hard', 'Сложный календарь'], ['watch', 'Присмотреться']] as const)
+      .map(([k, label]) => ({ label, rows: (Array.isArray(p[k]) ? p[k] as unknown[] : []).map((x) => x as Record<string, unknown>) }))
+      .filter((b) => b.rows.length > 0);
     const items = (Array.isArray(p.items) ? p.items : []).map((x) => x as Record<string, unknown>);
     const players = (Array.isArray(p.players) ? p.players : []).map((x) => x as Record<string, unknown>);
     const lines = (['FWD', 'MID', 'DEF', 'GKP'] as const)
@@ -374,7 +378,42 @@ export function FeedCard({ item, now }: { item: FeedItem; now: number }) {
         <div className="panel">
           <div className="kicker">{(s(p.rubric_title) || 'Insider').toUpperCase()}{post.gw ? ` · GW${post.gw}` : ''}</div>
           <h3 className="column-title">{post.title}</h3>
-          {xi ? (
+          {fdr ? (
+            <div className="ins-fdr">
+              <div className="meta">Туры GW{s(p.gw_from)}–{s(p.gw_to)} · средний FDR: 1 — легко, 5 — тяжело</div>
+              {fdrBlocks.map((b) => (
+                <div key={b.label} className="tr-block">
+                  <div className="tr-label">{b.label}</div>
+                  {b.rows.map((r, i) => {
+                    const fx = (Array.isArray(r.fixtures) ? r.fixtures : []).map((x) => x as Record<string, unknown>);
+                    const doubles = Array.isArray(r.doubles) ? r.doubles.map(s) : [];
+                    const blanks = Array.isArray(r.blanks) ? r.blanks.map(s) : [];
+                    return (
+                      <div key={i} className="fdr-row">
+                        <div className="fdr-head">
+                          <span className="ins-team">{s(r.team)}</span>
+                          <span className="ins-name">{s(r.name)}</span>
+                          <span className="fdr-avg">{fmtDec(n(r.avg))}</span>
+                        </div>
+                        <div className="fdr-strip">
+                          {fx.map((f, j) => (
+                            <span key={j} className={`fdr-chip fdr-${s(f.fdr)}`} title={`GW${s(f.gw)}`}>
+                              {s(f.opp)}<small>{f.home ? 'д' : 'г'}</small>
+                            </span>
+                          ))}
+                        </div>
+                        {(doubles.length > 0 || blanks.length > 0) && (
+                          <div className="meta">
+                            {[doubles.length ? `двойной тур: GW${doubles.join(', GW')}` : '', blanks.length ? `без матча: GW${blanks.join(', GW')}` : ''].filter(Boolean).join(' · ')}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+          ) : xi ? (
             <>
               <div className="stats3 ins-stats">
                 <Stat label="xP состава" value={fmtDec(n(p.total_xp))} />
@@ -414,11 +453,13 @@ export function FeedCard({ item, now }: { item: FeedItem; now: number }) {
             </ul>
           )}
         </div>
-        {xi && post.body && <p className="card-body">{post.body}</p>}
+        {(xi || fdr) && post.body && <p className="card-body">{post.body}</p>}
         <div className="column-note">
           {xi && p.no_budget_limit ? 'Состав подобран без бюджетного ограничения FPL, только правила схемы и не больше трёх игроков из клуба. ' : ''}
           Источник: {srcUrl ? <a href={srcUrl} target="_blank" rel="noopener noreferrer">{srcName}</a> : srcName}.
-          {' '}ИИ перевёл и сократил текст, цифры источника не менялись.
+          {fdr
+            ? (p.ai ? ' Сложность матчей ставит FPL, вывод написал ИИ по этим цифрам.' : ' Сложность матчей ставит FPL.')
+            : ' ИИ перевёл и сократил текст, цифры источника не менялись.'}
         </div>
         <Actions item={item} />
       </article>

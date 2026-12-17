@@ -5,8 +5,8 @@
                     в строй. Остальные колонки страницы не берём.
 - overpowered_xi  — /overpowered-11: оптимальный состав на тур по xP, капитан
                     и вице, короткий вывод.
-- fdr             — /fdr-snapshot. Выключена: robots.txt WassupFPL закрывает
-                    страницы FDR для роботов. Включать только с разрешения сайта.
+- fdr             — сложность календаря на 5 туров. Не с WassupFPL (robots.txt
+                    закрывает /fdr-snapshot), а по официальным данным FPL: см. fdr.py.
 
 Как это устроено
 1. Код скачивает страницу (сначала проверяет robots.txt), режет HTML на разделы
@@ -31,12 +31,14 @@ import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
+from collections.abc import Callable
 from typing import Any
 from urllib import robotparser
 from urllib.parse import urlparse
 
 import requests
 
+from . import fdr as fdr_mod
 from .llm import Gemini, LLMError, LLMQuotaError
 from .supabase_rest import Supabase, SupabaseError
 
@@ -53,9 +55,10 @@ MAX_REJECTS = 3        # отказов проверки за тур на руб
 RUBRICS = {
     "fit_returns": {"title": "Fit Returns", "url": f"{SITE}/press-conference"},
     "overpowered_xi": {"title": "Overpowered XI", "url": f"{SITE}/overpowered-11"},
-    # "fdr": {"title": "FDR Snapshot", "url": f"{SITE}/fdr-snapshot"},  # см. докстринг
+    # FDR считаем сами по официальным данным FPL (fdr.py): robots.txt WassupFPL закрывает /fdr-snapshot
+    "fdr": {"title": "FDR Snapshot", "url": "https://fantasy.premierleague.com/fixtures", "source": "Fantasy Premier League"},
 }
-ENABLED = ("fit_returns", "overpowered_xi")
+ENABLED = ("fit_returns", "overpowered_xi", "fdr")
 
 NUM_RE = re.compile(r"\d+(?:[.,]\d+)?")
 LATIN_RE = re.compile(r"[A-Za-zÀ-ÖØ-öø-ÿĀ-žḀ-ỿ]+")
@@ -436,7 +439,7 @@ def post_key(season_id: str, gw: int, rubric: str) -> str:
 
 
 def source(rubric: str) -> dict:
-    return {"name": SOURCE_NAME, "url": RUBRICS[rubric]["url"]}
+    return {"name": RUBRICS[rubric].get("source", SOURCE_NAME), "url": RUBRICS[rubric]["url"]}
 
 
 def prepare(rubric: str, html: str) -> str:
@@ -483,6 +486,10 @@ def post_row(season_id: str, gw: int, rubric: str, data: dict, model: str, now: 
     if rubric == "fit_returns":
         title, body = data["title"], data["body"]
         payload["items"] = data["items"]
+    elif rubric == "fdr":
+        title, body = data["headline"], data["summary"]
+        payload.update({k: data[k] for k in ("gw_from", "gw_to", "easy", "hard", "watch")})
+        payload["ai"] = data["ai"]
     else:
         title, body = data["headline"], data["summary"]
         payload.update({k: data[k] for k in ("formation", "players", "total_xp", "captain", "vice",
@@ -494,7 +501,8 @@ def post_row(season_id: str, gw: int, rubric: str, data: dict, model: str, now: 
 
 def run(db: Supabase, *, season_id: str, gw: int | None, deadline: datetime | None, api_key: str | None,
         model: str | None, now: datetime | None = None, llm: Gemini | None = None,
-        fetcher: Fetcher | None = None) -> dict:
+        fetcher: Fetcher | None = None, teams: list[dict] | None = None,
+        fetch_fixtures: Callable[[int], list[dict]] | None = None, last_gw: int = 38) -> dict:
     """Шаг синка. gw/deadline — предстоящий тур. Возвращает сводку для sync_runs."""
     now = now or datetime.now(timezone.utc)
     if not api_key and llm is None:
@@ -519,6 +527,16 @@ def run(db: Supabase, *, season_id: str, gw: int | None, deadline: datetime | No
     fetcher = fetcher or Fetcher()
     done: dict[str, str] = {}
     for rubric in todo:
+        if rubric == "fdr":
+            if not teams or not fetch_fixtures:
+                continue
+            try:
+                done[rubric] = _run_fdr(db, llm, season_id, gw, now, teams, fetch_fixtures, last_gw)
+            except LLMQuotaError as exc:
+                done[rubric] = f"лимит Gemini: {exc}"[:120]
+            except Exception as exc:  # noqa: BLE001 — FPL недоступен и т.п.
+                done[rubric] = f"{type(exc).__name__}: {exc}"[:120]
+            continue
         try:
             text = prepare(rubric, fetcher.get(RUBRICS[rubric]["url"]))
             key = f"insider:{rubric}:{content_hash(text)}"
@@ -559,3 +577,19 @@ def run(db: Supabase, *, season_id: str, gw: int | None, deadline: datetime | No
             except SupabaseError as exc:
                 log.warning("Insider: journalist_log: %s", exc)
     return {"insider": "; ".join(f"{k}: {v}" for k, v in done.items()), "insider_calls": llm.calls}
+
+
+def _run_fdr(db: Supabase, llm: Gemini, season_id: str, gw: int, now: datetime, teams: list[dict],
+             fetch_fixtures: Callable[[int], list[dict]], last_gw: int) -> str:
+    snap = fdr_mod.fetch_snapshot(teams, fetch_fixtures, gw, last_gw)
+    if not snap:
+        return "мало матчей в календаре"
+    head, body, by_ai, _ = fdr_mod.build(llm, snap)
+    data = {"headline": head, "summary": body, "gw_from": snap["gw_from"], "gw_to": snap["gw_to"],
+            "easy": fdr_mod.payload_rows(snap["easy"]), "hard": fdr_mod.payload_rows(snap["hard"]),
+            "watch": fdr_mod.payload_rows(snap["watch"]), "ai": by_ai}
+    row = post_row(season_id, gw, "fdr", data, llm.used_model if by_ai else "code", now.isoformat())
+    if db.dry_run:
+        log.info("Insider (dry run): fdr\n%s\n\n%s\n%s", row["title"], row["body"], row["payload"])
+    db.upsert("feed_posts", [row], "dedupe_key", ignore_duplicates=True)
+    return "опубликовано" + ("" if by_ai else " (вывод собрал код)")

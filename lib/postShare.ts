@@ -165,6 +165,7 @@ export function shareText(item: FeedItem): { title: string; description: string 
         description: join(
           `Syndicate Insider · ${s(p.rubric_title)} · источник: ${s(src.name) || 'WassupFPL'}.`,
           xi ? `xP состава ${fmtDec(n(p.total_xp))}, капитан ${s(p.captain)}, вице ${s(p.vice)}.` : '',
+          p.rubric === 'fdr' ? `Туры GW${s(p.gw_from)}–${s(p.gw_to)}.` : '',
           body,
         ),
       };

@@ -393,6 +393,27 @@ function build(now: number): Db {
         },
         hoursAgo: 0.2,
       });
+      const fx = (list: string) => list.split(' ').map((x, i) => {
+        const [opp, home, fdr] = x.split(':');
+        return { gw: ng + i, opp, home: home === 'h', fdr: Number(fdr) };
+      });
+      const club = (team: string, name: string, avg: number, list: string, extra: Record<string, unknown> = {}) =>
+        ({ team, name, avg, matches: list.split(' ').length, fixtures: fx(list), doubles: [], blanks: [], ...extra });
+      post({
+        id: `mock-insider-fdr-${ng}`, gw: ng, kind: 'insider', title: `FDR Snapshot GW${ng}–${ng + 4}: Brighton и Arsenal с лёгким календарём`,
+        body: 'У Brighton и Arsenal средний FDR 2.2 на пять туров: их игроков стоит рассматривать для трансферов. '
+          + 'Самый тяжёлый отрезок у Ipswich (4.4) и Wolves (4.2) — от их игроков лучше избавляться. Fulham с двойным туром — вариант на замену.',
+        payload: {
+          rubric: 'fdr', rubric_title: 'FDR Snapshot', ai: true, gw_from: ng, gw_to: ng + 4,
+          source: { name: 'Fantasy Premier League', url: 'https://fantasy.premierleague.com/fixtures' },
+          easy: [club('BHA', 'Brighton', 2.2, 'IPS:h:2 WOL:a:2 EVE:h:2 BRE:a:3 SUN:h:2'), club('ARS', 'Arsenal', 2.2, 'MUN:h:3 BUR:a:2 LEE:h:2 SUN:a:2 BOU:h:2'),
+            club('MCI', 'Man City', 2.4, 'HUL:h:2 WHU:a:3 FUL:h:2 EVE:a:2 TOT:h:3')],
+          hard: [club('IPS', 'Ipswich', 4.4, 'BHA:a:4 LIV:h:5 ARS:a:5 MCI:h:4 CHE:a:4'), club('WOL', 'Wolves', 4.2, 'MCI:a:5 BHA:h:4 ARS:h:4 LIV:a:5 NEW:h:3'),
+            club('SUN', 'Sunderland', 4.0, 'CRY:a:3 CHE:h:4 MUN:a:4 ARS:h:4 BHA:a:5')],
+          watch: [club('FUL', 'Fulham', 2.7, 'LEE:a:2 BOU:h:3 MCI:a:4 EVE:h:2 BUR:h:2 WHU:a:3', { doubles: [ng + 3], reason: 'double' })],
+        },
+        hoursAgo: 0.1,
+      });
       // Live-пост тура (как build_live_post в cron): после закрытия тура остаётся в ленте в финальном виде
       const ranked = [...gwPts].sort((x, y) => y[1] - x[1] || x[0] - y[0]);
       const bottom = ranked[ranked.length - 1];

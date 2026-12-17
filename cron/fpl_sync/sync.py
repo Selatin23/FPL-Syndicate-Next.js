@@ -474,7 +474,9 @@ def _sync(cfg, db: Supabase, errors: list[str]) -> dict:
         try:
             tips = insider.run(db, season_id=season_id, gw=nxt["id"],
                                deadline=datetime.fromisoformat(nxt["deadline_time"].replace("Z", "+00:00")),
-                               api_key=cfg.gemini_api_key, model=cfg.gemini_model)
+                               api_key=cfg.gemini_api_key, model=cfg.gemini_model,
+                               teams=boot.get("teams") or [], fetch_fixtures=fpl.fixtures,
+                               last_gw=max((e["id"] for e in events), default=38))
         except Exception as exc:  # noqa: BLE001 — рубрика не должна ронять синк
             log.exception("Syndicate Insider упал")
             msg = f"insider: {type(exc).__name__}: {exc}"

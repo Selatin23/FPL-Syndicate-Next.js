@@ -212,6 +212,16 @@ def caption(post: dict, *, managers: dict[int, dict] | None = None,
             add(post.get("body") or "")
             if p.get("no_budget_limit"):
                 add("Состав подобран без бюджетного ограничения FPL.", lambda t: f"<i>{esc(t)}</i>")
+        elif p.get("rubric") == "fdr":
+            add(f"Туры GW{p.get('gw_from')}–{p.get('gw_to')}, средний FDR (1 — легко, 5 — тяжело)",
+                lambda t: f"<i>{esc(t)}</i>")
+            for label, k in (("Лёгкий календарь", "easy"), ("Сложный календарь", "hard"), ("Присмотреться", "watch")):
+                rows = [r for r in (p.get(k) or []) if isinstance(r, dict)]
+                if rows:
+                    add(f"{label}: " + ", ".join(f"{r.get('name')} {r.get('avg')}" for r in rows),
+                        lambda t: f"<b>{esc(t)}</b>")
+            lines.append("")
+            add(post.get("body") or "")
         else:
             for line in (post.get("body") or "").split("\n"):
                 add(f"• {line}" if line.strip() else "")
