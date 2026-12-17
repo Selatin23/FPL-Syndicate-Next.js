@@ -4,7 +4,7 @@ import { postImages } from '@/lib/postShare';
 import type { Manager } from '@/lib/types';
 import { fmtDeadline, fmtDec, fmtInt, fmtTenge, leagueDisplayName, plural, timeAgo, timeLeft } from '@/lib/format';
 import { Avatar } from './Avatar';
-import { ClockIcon, MicIcon, PenIcon, SquidIcon } from './Icons';
+import { ClockIcon, InsiderIcon, MicIcon, PenIcon, SquidIcon } from './Icons';
 import { FormBadges } from './FormBadges';
 import { PollVote } from './PollVote';
 import { PostGallery } from './PostGallery';
@@ -346,6 +346,80 @@ export function FeedCard({ item, now }: { item: FeedItem; now: number }) {
           </div>
         )}
         <div className="column-note">Текст подготовил ИИ по данным FPL синдиката. Цифры и имена сверены автоматически.</div>
+        <Actions item={item} />
+      </article>
+    );
+  }
+
+  // --- Syndicate Insider: Fit Returns и Overpowered XI по WassupFPL (cron/fpl_sync/insider.py) ---
+  if (post.kind === 'insider') {
+    const src = (p.source && typeof p.source === 'object' ? p.source : {}) as Record<string, unknown>;
+    const srcName = s(src.name) || 'WassupFPL';
+    const srcUrl = s(src.url);
+    const xi = p.rubric === 'overpowered_xi';
+    const items = (Array.isArray(p.items) ? p.items : []).map((x) => x as Record<string, unknown>);
+    const players = (Array.isArray(p.players) ? p.players : []).map((x) => x as Record<string, unknown>);
+    const lines = (['FWD', 'MID', 'DEF', 'GKP'] as const)
+      .map((pos) => ({ pos, list: players.filter((x) => s(x.position) === pos) }))
+      .filter((l) => l.list.length > 0);
+    return (
+      <article className="card">
+        <div className="card-head">
+          <span className="av av-icon" style={{ background: 'var(--accent)', color: 'var(--bg)' }}><InsiderIcon size={20} /></span>
+          <div className="card-head-text">
+            <div className="card-title">Syndicate Insider</div>
+            <div className="meta">{post.gw ? `к GW${post.gw} · ` : ''}{when}</div>
+          </div>
+        </div>
+        <div className="panel">
+          <div className="kicker">{(s(p.rubric_title) || 'Insider').toUpperCase()}{post.gw ? ` · GW${post.gw}` : ''}</div>
+          <h3 className="column-title">{post.title}</h3>
+          {xi ? (
+            <>
+              <div className="stats3 ins-stats">
+                <Stat label="xP состава" value={fmtDec(n(p.total_xp))} />
+                <Stat label="Капитан" value={s(p.captain) || '—'} />
+                <Stat label="Вице" value={s(p.vice) || '—'} />
+              </div>
+              <div className="ins-xi" aria-label={`Состав ${s(p.formation)}`}>
+                {lines.map((l) => (
+                  <div key={l.pos} className="ins-line">
+                    <span className="ins-pos">{l.pos}</span>
+                    <span className="ins-players">
+                      {l.list.map((x, i) => (
+                        <span key={i} className={`ins-player${x.captain ? ' ins-c' : x.vice ? ' ins-v' : ''}`}>
+                          <span className="ins-name">{s(x.name)}{x.captain ? ' (C)' : x.vice ? ' (V)' : ''}</span>
+                          <span className="meta">{s(x.team)}{x.opponent ? ` – ${s(x.opponent)}` : ''} · {fmtDec(n(x.xp))}</span>
+                        </span>
+                      ))}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </>
+          ) : (
+            <ul className="ins-list">
+              {items.map((x, i) => (
+                <li key={i}>
+                  <div className="ins-row-head">
+                    <span className="ins-team">{s(x.team)}</span>
+                    <span className="ins-name">{s(x.player)}</span>
+                    {(x.price || x.ownership) ? (
+                      <span className="meta">{[s(x.price), x.ownership ? `владеют ${s(x.ownership)}` : ''].filter(Boolean).join(' · ')}</span>
+                    ) : null}
+                  </div>
+                  <div className="ins-note">{s(x.note)}</div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        {xi && post.body && <p className="card-body">{post.body}</p>}
+        <div className="column-note">
+          {xi && p.no_budget_limit ? 'Состав подобран без бюджетного ограничения FPL, только правила схемы и не больше трёх игроков из клуба. ' : ''}
+          Источник: {srcUrl ? <a href={srcUrl} target="_blank" rel="noopener noreferrer">{srcName}</a> : srcName}.
+          {' '}ИИ перевёл и сократил текст, цифры источника не менялись.
+        </div>
         <Actions item={item} />
       </article>
     );
