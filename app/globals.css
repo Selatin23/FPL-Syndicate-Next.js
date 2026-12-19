@@ -678,9 +678,9 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 .fdr-row { padding: 10px 12px; border-radius: 12px; background: var(--bg); display: grid; gap: 6px; }
 .fdr-head { display: flex; align-items: baseline; gap: 8px; }
 .fdr-avg { margin-left: auto; font: 600 16px var(--font-display); color: var(--text); }
-.fdr-strip { display: flex; flex-wrap: wrap; gap: 4px; }
-.fdr-chip { font: 600 12px var(--font-display); padding: 4px 6px; border-radius: 6px; letter-spacing: 0.3px; }
-.fdr-chip small { font-weight: 400; margin-left: 2px; opacity: 0.8; }
+/* Все соперники в одну строку: ячейки делят ширину поровну (и в двойной тур тоже) */
+.fdr-strip { display: flex; gap: 4px; }
+.fdr-chip { flex: 1 1 0; min-width: 0; text-align: center; font: 600 12px var(--font-display); padding: 5px 0; border-radius: 6px; letter-spacing: 0.3px; white-space: nowrap; overflow: hidden; }
 .fdr-1 { background: #257d5a; color: #fff; }
 .fdr-2 { background: #00ff86; color: #0b0d12; }
 .fdr-3 { background: #e7e7e7; color: #0b0d12; }
