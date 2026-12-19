@@ -52,6 +52,14 @@ class Gemini:
                 self.models.remove(model)
                 last = exc
                 continue
+            except LLMQuotaError as exc:
+                # У каждой модели свой бесплатный лимит: исчерпан у основной — пробуем запасную
+                if model == self.models[-1]:
+                    raise
+                log.warning("Gemini: лимит модели %s исчерпан (%s), пробую следующую", model, str(exc)[:80])
+                self.models.remove(model)
+                last = exc
+                continue
             self.used_model = model
             return parse_json(text)
         raise LLMError(f"нет доступной модели Gemini: {last}")

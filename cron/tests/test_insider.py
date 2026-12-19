@@ -233,3 +233,41 @@ def test_telegram_caption_has_source():
     xi = next(p for p in db.written["feed_posts"] if p["payload"]["rubric"] == "overpowered_xi")
     cap = T.caption({**xi, "id": "x"})
     assert "Капитан: Haaland" in cap and "без бюджетного ограничения" in cap
+
+
+def test_upsert_failure_moves_on_to_next_rubric():
+    from fpl_sync.supabase_rest import SupabaseError
+
+    class BadDB(FakeDB):
+        def upsert(self, table, rows, on_conflict, ignore_duplicates=False):
+            if table == "feed_posts" and rows[0]["payload"]["rubric"] == "fit_returns":
+                raise SupabaseError('violates check constraint "feed_posts_kind_check"')
+            super().upsert(table, rows, on_conflict, ignore_duplicates)
+
+    db = BadDB()
+    out = I.run(db, season_id="s", gw=GW, deadline=DEADLINE, api_key="k", model=None, now=NOW,
+                llm=FakeLLM([FIT_ANSWER, xi_answer()]), fetcher=FakeFetcher(PAGES))
+    assert "20261217120000_insider.sql" in out["insider"] and "overpowered_xi: опубликовано" in out["insider"]
+
+
+def test_gemini_quota_falls_back_to_next_model(monkeypatch):
+    from fpl_sync import llm as L
+    seen = []
+
+    def call(self, model, system, prompt):
+        seen.append(model)
+        if model == L.DEFAULT_MODEL:
+            raise L.LLMQuotaError("429")
+        return '{"ok": 1}'
+
+    monkeypatch.setattr(L.Gemini, "_call", call)
+    g = L.Gemini("k")
+    assert g.generate_json("s", "p") == {"ok": 1} and seen == [L.DEFAULT_MODEL, L.FALLBACK_MODEL]
+    assert g.used_model == L.FALLBACK_MODEL
+
+    monkeypatch.setattr(L.Gemini, "_call", lambda self, m, s, p: (_ for _ in ()).throw(L.LLMQuotaError("429")))
+    try:
+        L.Gemini("k").generate_json("s", "p")
+        raise AssertionError("должен был поднять лимит")
+    except L.LLMQuotaError:
+        pass

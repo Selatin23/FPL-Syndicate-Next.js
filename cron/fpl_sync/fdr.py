@@ -18,7 +18,7 @@ import logging
 from collections.abc import Callable
 from typing import Any
 
-from .llm import Gemini, LLMError, LLMQuotaError
+from .llm import Gemini, LLMError
 
 log = logging.getLogger("fpl_sync.fdr")
 
@@ -131,9 +131,7 @@ def build(llm: Gemini | None, snap: dict) -> tuple[str, str, bool, int]:
             calls += 1
             try:
                 raw = llm.generate_json(SYSTEM, prompt(facts, feedback))
-            except LLMQuotaError:
-                raise
-            except LLMError as exc:
+            except LLMError as exc:  # и лимит тоже: вывод соберёт код
                 log.warning("FDR: Gemini: %s", exc)
                 break
             head = " ".join(str(raw.get("headline_ru") or "").split())
