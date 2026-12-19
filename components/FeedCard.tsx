@@ -397,8 +397,9 @@ export function FeedCard({ item, now }: { item: FeedItem; now: number }) {
                         </div>
                         <div className="fdr-strip">
                           {fx.map((f, j) => (
-                            <span key={j} className={`fdr-chip fdr-${s(f.fdr)}`} title={`GW${s(f.gw)}`}>
-                              {s(f.opp)}<small>{f.home ? 'д' : 'г'}</small>
+                            <span key={j} className={`fdr-chip fdr-${s(f.fdr)}`}
+                              title={`GW${s(f.gw)} · ${f.home ? 'дома' : 'в гостях'}`}>
+                              {s(f.opp)}
                             </span>
                           ))}
                         </div>
