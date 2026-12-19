@@ -90,3 +90,27 @@ def test_run_publishes_fdr_post_with_fpl_source(monkeypatch):
     assert len(post["payload"]["easy"]) == 3 and post["payload"]["easy"][0]["fixtures"][0]["opp"] == "IPS"
     cap = T.caption({**post, "id": "x"})
     assert "Лёгкий календарь: ClubARS 2.0" in cap and "Источник:" in cap and "fantasy.premierleague.com" in cap
+
+
+def test_quota_skips_ai_but_fdr_still_published(monkeypatch):
+    from fpl_sync.llm import LLMQuotaError
+
+    class Quota:
+        used_model, calls = "fake", 0
+
+        def generate_json(self, system, prompt):
+            self.calls += 1
+            raise LLMQuotaError("429")
+
+    class Fetcher:
+        def get(self, url):
+            return "<h4>Fit returns</h4><div><span>LIV</span><span>Barcola</span><p>Back.</p></div>"
+
+    db, llm = DB(), Quota()
+    out = I.run(db, season_id="s", gw=16, deadline=NOW + timedelta(hours=5), api_key="k", model=None,
+                now=NOW, llm=llm, fetcher=Fetcher(), teams=TEAMS, fetch_fixtures=fixtures)
+    assert llm.calls == 1  # после лимита модель больше не спрашиваем
+    assert "fit_returns: лимит" in out["insider"] and "overpowered_xi: лимит" in out["insider"]
+    assert "fdr: опубликовано (вывод собрал код)" in out["insider"]
+    assert [p["payload"]["rubric"] for p in db.written["feed_posts"]] == ["fdr"]
+

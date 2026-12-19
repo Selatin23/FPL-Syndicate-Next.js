@@ -526,16 +526,18 @@ def run(db: Supabase, *, season_id: str, gw: int | None, deadline: datetime | No
     llm = llm or Gemini(api_key or "", model)
     fetcher = fetcher or Fetcher()
     done: dict[str, str] = {}
+    quota = False  # лимит Gemini исчерпан: остальным рубрикам ИИ в этом прогоне не нужен
     for rubric in todo:
         if rubric == "fdr":
             if not teams or not fetch_fixtures:
                 continue
             try:
-                done[rubric] = _run_fdr(db, llm, season_id, gw, now, teams, fetch_fixtures, last_gw)
-            except LLMQuotaError as exc:
-                done[rubric] = f"лимит Gemini: {exc}"[:120]
-            except Exception as exc:  # noqa: BLE001 — FPL недоступен и т.п.
-                done[rubric] = f"{type(exc).__name__}: {exc}"[:120]
+                done[rubric] = _run_fdr(db, None if quota else llm, season_id, gw, now, teams, fetch_fixtures, last_gw)
+            except Exception as exc:  # noqa: BLE001 — FPL или база недоступны и т.п.
+                done[rubric] = f"{type(exc).__name__}: {exc}"[:200]
+            continue
+        if quota:
+            done[rubric] = "лимит Gemini, попробуем в следующий прогон"
             continue
         try:
             text = prepare(rubric, fetcher.get(RUBRICS[rubric]["url"]))
@@ -554,7 +556,8 @@ def run(db: Supabase, *, season_id: str, gw: int | None, deadline: datetime | No
             continue
         except LLMQuotaError as exc:
             done[rubric] = f"лимит Gemini: {exc}"[:120]
-            break
+            quota = True
+            continue
         except LLMError as exc:
             done[rubric] = f"Gemini: {exc}"[:120]
             continue
@@ -562,7 +565,12 @@ def run(db: Supabase, *, season_id: str, gw: int | None, deadline: datetime | No
             row = post_row(season_id, gw, rubric, data, llm.used_model, now.isoformat())
             if db.dry_run:
                 log.info("Insider (dry run): %s\n%s\n\n%s\n%s", rubric, row["title"], row["body"], row["payload"])
-            db.upsert("feed_posts", [row], "dedupe_key", ignore_duplicates=True)
+            try:
+                db.upsert("feed_posts", [row], "dedupe_key", ignore_duplicates=True)
+            except SupabaseError as exc:  # например, не применена миграция: другие рубрики всё равно пробуем
+                hint = " (примените миграцию 20261217120000_insider.sql)" if "feed_posts_kind_check" in str(exc) else ""
+                done[rubric] = f"база: {str(exc)[:120]}{hint}"
+                continue
             done[rubric] = "опубликовано"
         else:
             done[rubric] = "; ".join(errs)[:200]
@@ -579,7 +587,7 @@ def run(db: Supabase, *, season_id: str, gw: int | None, deadline: datetime | No
     return {"insider": "; ".join(f"{k}: {v}" for k, v in done.items()), "insider_calls": llm.calls}
 
 
-def _run_fdr(db: Supabase, llm: Gemini, season_id: str, gw: int, now: datetime, teams: list[dict],
+def _run_fdr(db: Supabase, llm: Gemini | None, season_id: str, gw: int, now: datetime, teams: list[dict],
              fetch_fixtures: Callable[[int], list[dict]], last_gw: int) -> str:
     snap = fdr_mod.fetch_snapshot(teams, fetch_fixtures, gw, last_gw)
     if not snap:
@@ -588,7 +596,7 @@ def _run_fdr(db: Supabase, llm: Gemini, season_id: str, gw: int, now: datetime, 
     data = {"headline": head, "summary": body, "gw_from": snap["gw_from"], "gw_to": snap["gw_to"],
             "easy": fdr_mod.payload_rows(snap["easy"]), "hard": fdr_mod.payload_rows(snap["hard"]),
             "watch": fdr_mod.payload_rows(snap["watch"]), "ai": by_ai}
-    row = post_row(season_id, gw, "fdr", data, llm.used_model if by_ai else "code", now.isoformat())
+    row = post_row(season_id, gw, "fdr", data, llm.used_model if (llm and by_ai) else "code", now.isoformat())
     if db.dry_run:
         log.info("Insider (dry run): fdr\n%s\n\n%s\n%s", row["title"], row["body"], row["payload"])
     db.upsert("feed_posts", [row], "dedupe_key", ignore_duplicates=True)
