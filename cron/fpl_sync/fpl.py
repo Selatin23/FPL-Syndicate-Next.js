@@ -96,6 +96,13 @@ def event_live(gw: int) -> dict[int, int]:
             for el in data.get("elements", []) if "id" in el}
 
 
+def event_live_stats(gw: int) -> dict[int, dict]:
+    """Live-статистика футболистов в туре: {id: stats} — total_points, goals_scored, assists,
+    clean_sheets, bonus, saves, minutes и т.д. Бонус FPL добавляет после подтверждения."""
+    data = get_json(f"event/{gw}/live/")
+    return {int(el["id"]): dict(el.get("stats") or {}) for el in data.get("elements", []) if "id" in el}
+
+
 def live_points(picks: dict, live: dict[int, int]) -> tuple[int, int]:
     """(очки состава до штрафа, штраф за трансферы) по live-очкам футболистов.
 

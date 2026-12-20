@@ -28,7 +28,7 @@ export async function editPost(postId: string, kind: string, rawTitle: string | 
   if (typeof postId !== 'string' || !ID.test(postId)) return { error: 'Пост не найден' };
   const mod = await moderator();
   if (!mod) return { error: 'Нет прав на правку' };
-  if (kind === 'gw_live') return { error: 'Live-пост тура обновляет синк — правка не сохранится. Его можно только скрыть.' };
+  if (kind === 'gw_live' || kind === 'gw_hauls') return { error: 'Live-пост тура обновляет синк — правка не сохранится. Его можно только скрыть.' };
   const body = clean(rawBody);
   const title = rawTitle === null ? undefined : clean(rawTitle);
   if (title !== undefined && !title) return { error: 'Заголовок не может быть пустым' };

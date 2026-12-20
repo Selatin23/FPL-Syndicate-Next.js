@@ -38,7 +38,7 @@ export function ModerationBar({ target }: { target: ModerationTarget }) {
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, start] = useTransition();
-  const live = target.kind === 'gw_live';
+  const live = target.kind === 'gw_live' || target.kind === 'gw_hauls';
 
   if (!moderator) return null;
   if (mode === 'hidden') return <div className="mod-bar meta" role="status">Пост скрыт. Из Telegram-канала он уйдёт со следующим синком.</div>;

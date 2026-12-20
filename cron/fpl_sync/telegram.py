@@ -55,15 +55,16 @@ EMOJI = {
     "gw_summary": "🏁", "h2h_rout": "💥", "league_leader": "👑", "squid_update": "🦑",
     "squid_winner": "🦑", "press_conference": "🎙", "announcement": "📣", "manager_post": "✍️",
     "gw_preview": "📅", "derby": "⚔️", "gw_live": "🔴", "journalist": "🖋",
-    "gw_transfers": "🔁", "insider": "🕵️",
+    "gw_transfers": "🔁", "insider": "🕵️", "gw_hauls": "🔥",
 }
 HASHTAG = {
     "gw_summary": "итоги", "h2h_rout": "разгром", "league_leader": "лидер", "squid_update": "кальмар",
     "squid_winner": "кальмар", "press_conference": "пресс", "announcement": "объявление",
     "manager_post": "менеджеры", "gw_preview": "анонс", "derby": "дерби", "gw_live": "live",
-    "journalist": "колонка", "gw_transfers": "трансферы", "insider": "insider",
+    "journalist": "колонка", "gw_transfers": "трансферы", "insider": "insider", "gw_hauls": "live",
 }
 VOTE_KINDS = ("gw_preview", "derby")
+LIVE_KINDS = ("gw_live", "gw_hauls")  # синк обновляет пост — правим сообщение в канале
 
 
 def esc(text: Any) -> str:
@@ -165,6 +166,19 @@ def caption(post: dict, *, managers: dict[int, dict] | None = None,
         if p.get("avg") is not None:
             lines.append("")
             add(f"Средний балл синдиката: {p['avg']}")
+    elif kind == "gw_hauls":
+        add(post.get("body") or "")
+        rows = [r for r in (p.get("players") or []) if isinstance(r, dict)]
+        if rows:
+            lines.append("")
+            for r in rows:
+                own = f" · у {r.get('owners')}" + (f", C {r['captains']}" if r.get("captains") else "") \
+                    if r.get("owners") else " · в синдикате нет"
+                club = f" ({r['team']})" if r.get("team") else ""
+                add(f"{r.get('points')} — {r.get('name')}{club}{own}")
+            lines.append("")
+            add("«у N» — в стартовом составе у N менеджеров синдиката, C — капитан.",
+                lambda t: f"<i>{esc(t)}</i>")
     elif kind == "journalist":
         # Заголовок колонки — сам заголовок; прогноз отдельно и подписан как мнение
         add(f"{p.get('rubric') or 'Колонка'} · {p.get('author') or 'обозреватель'}", lambda t: f"<i>{esc(t)}</i>")
@@ -472,7 +486,7 @@ def _follow_up(ctx: Ctx, now: datetime, summary: dict) -> None:
                           {"status": "deleted", "updated_at": now.isoformat()})
             summary["telegram_deleted"] += 1
             continue
-        if post["kind"] != "gw_live" and not is_edited(post):
+        if post["kind"] not in LIVE_KINDS and not is_edited(post):
             continue
         text = caption(post, managers=managers)
         version = version_of(text, post)

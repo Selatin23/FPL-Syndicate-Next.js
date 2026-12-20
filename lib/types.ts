@@ -181,7 +181,8 @@ export type FeedKind =
   | 'gw_live'
   | 'journalist'
   | 'gw_transfers'
-  | 'insider';
+  | 'insider'
+  | 'gw_hauls';
 
 export interface FeedPost {
   id: string;

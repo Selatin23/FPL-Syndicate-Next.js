@@ -578,6 +578,20 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 .live-score { font: 700 16px var(--font-display); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .live-lead { color: var(--accent); }
 
+/* --- Live-таблица «10+ очков» ------------------------------------------------ */
+.haul-table { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.haul-head, .haul-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; gap: 10px; }
+.haul-head { white-space: nowrap; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; padding-bottom: 6px; }
+.haul-head > :last-child, .haul-own { text-align: right; }
+.haul-row { padding: 8px 0; border-top: 1px solid var(--line); }
+.haul-row .live-who > * { display: block; }
+.haul-row .live-who > .meta { white-space: normal; }
+.haul-pts { font: 700 22px var(--font-display); font-variant-numeric: tabular-nums; }
+.haul-row:nth-child(2) .haul-pts { color: var(--accent); }
+.haul-own { display: flex; flex-direction: column; font: 600 15px var(--font-display); font-variant-numeric: tabular-nums; }
+.haul-own .meta { font: 400 12px var(--font-body); }
+.haul-note { margin: 10px 0 0; font-size: 12px; }
+
 /* --- Пуш-уведомления ------------------------------------------------------ */
 .topbar-end { display: flex; align-items: center; gap: 2px; margin-right: -8px; }
 .push-bell { position: relative; }

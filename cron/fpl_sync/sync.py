@@ -22,6 +22,7 @@ from .feed import (
     DERBIES_PER_GW, LiveDerby, ManagerInfo, build_gw_feed, build_live_post, build_preview_feed,
     fixture_progress, hot_matches, live_key, preview_due,
 )
+from . import hauls as hauls_mod
 from . import insider, journalist
 from . import transfers as transfers_mod
 from .push import notify as push_notify
@@ -125,8 +126,9 @@ def _sync(cfg, db: Supabase, errors: list[str]) -> dict:
     # тура (GW14, 05.12.2026: 6 из 10 матчей сыграно, у всех 0). Пока тур идёт,
     # считаем очки сами: live-очки футболистов × составы (picks).
     cur_ev = next((ev for ev in events if ev["id"] == current), None)
+    live_picks: dict[int, dict] = {}
     if cur_ev and not cur_ev.get("finished") and _deadline_passed(cur_ev):
-        _apply_live_points(current, ids, points, hist_rows, errors, cfg.fpl_max_workers)
+        live_picks = _apply_live_points(current, ids, points, hist_rows, errors, cfg.fpl_max_workers)
     totals = {e: sum(points[e].values()) for e in ids}
 
     # --- H2H ------------------------------------------------------------------
@@ -440,6 +442,17 @@ def _sync(cfg, db: Supabase, errors: list[str]) -> dict:
     except Exception as exc:  # noqa: BLE001 — например, миграция 20261203170000 ещё не применена
         errors.append(f"live-пост GW{current}: {exc}")
 
+    # Live-таблица футболистов, набравших 10+ очков: так же один пост на тур
+    try:
+        hpost = _hauls_post(db, season_id, events, current, ids, boot, live_picks, cfg.fpl_max_workers, errors)
+        if hpost:
+            db.upsert("feed_posts", [hpost], "dedupe_key")
+    except Exception as exc:  # noqa: BLE001 — пост не должен ронять синк
+        msg = f"10+ очков GW{current}: {type(exc).__name__}: {exc}"
+        if "feed_posts_kind_check" in str(exc):
+            msg += " (примените миграцию 20261220120000_gw_hauls.sql)"
+        errors.append(msg[:300])
+
     # AI-обозреватель: 2–3 колонки за закрытый тур, по одной за прогон. Без ключа Gemini — пропуск.
     columns: dict = {}
     if last_checked and (cfg.gemini_api_key or cfg.dry_run):
@@ -533,17 +546,20 @@ def _deadline_passed(ev: dict) -> bool:
 
 
 def _apply_live_points(gw: int, ids: list[int], points: dict[int, dict[int, int]],
-                       hist_rows: dict[int, dict[int, dict]], errors: list[str], workers: int) -> None:
+                       hist_rows: dict[int, dict[int, dict]], errors: list[str], workers: int) -> dict[int, dict]:
+    """Считает live-очки команд и возвращает загруженные составы {entry: picks}."""
     try:
         live = fpl.event_live(gw)
     except Exception as exc:  # noqa: BLE001 — без live остаются очки из history
         errors.append(f"live GW{gw}: {exc}")
-        return
+        return {}
     updated = 0
+    loaded: dict[int, dict] = {}
     for e, picks, err in fpl.parallel_map(lambda e: fpl.entry_picks(e, gw), ids, workers):
         if err:
             errors.append(f"live picks {e}: {err}")
             continue
+        loaded[e] = picks
         gross, cost = fpl.live_points(picks, live)
         official = hist_rows[e].get(gw) or {}
         # Если FPL уже успел обновить history и там больше — верим FPL
@@ -556,6 +572,40 @@ def _apply_live_points(gw: int, ids: list[int], points: dict[int, dict[int, int]
         vals = sorted((points[e][gw] for e in ids if gw in points[e]), reverse=True)
         log.info("Live GW%d: очки посчитаны для %d команд, лучший %d, средний %.1f",
                  gw, updated, vals[0], sum(vals) / len(vals))
+    return loaded
+
+
+def _hauls_post(db: Supabase, season_id: str, events: list[dict], current: int, ids: list[int],
+                boot: dict, picks: dict[int, dict], workers: int, errors: list[str]) -> dict | None:
+    ev = next((e for e in events if e["id"] == current), None)
+    if not ev or not _deadline_passed(ev):
+        return None
+    key = hauls_mod.post_key(season_id, current)
+    found = db.select("feed_posts", {"dedupe_key": f"eq.{key}", "select": "payload,published_at"})
+    previous = found[0] if found else None
+    if ev.get("data_checked") and (previous is None or (previous.get("payload") or {}).get("status") == "final"):
+        return None  # тур закрыт: поста не было или он уже в финальном виде
+
+    progress = fixture_progress(fpl.fixtures(current))
+    live = fpl.event_live_stats(current)
+
+    def fetch_picks() -> dict[int, dict]:
+        out = {}
+        for e, p, err in fpl.parallel_map(lambda e: fpl.entry_picks(e, current), ids, workers):
+            if err:
+                errors.append(f"10+ picks {e}: {err}")
+            else:
+                out[e] = p
+        return out
+
+    owners = hauls_mod.resolve_owners(live, previous, picks, fetch_picks)
+    return hauls_mod.build_post(
+        season_id=season_id, gw=current, live=live,
+        players={p["id"]: p for p in boot.get("elements", [])},
+        teams={t["id"]: t.get("short_name") or t.get("name") or "" for t in boot.get("teams", []) or []},
+        owners=owners, managers_total=len(ids), progress=progress, previous=previous,
+        now=_now(), closed=bool(ev.get("data_checked")),
+    )
 
 
 def _live_post(db: Supabase, season_id: str, events: list[dict], current: int, ids: list[int],

@@ -20,6 +20,7 @@ export const KIND_TAG: Record<string, string> = {
   journalist: 'Колонка обозревателя',
   gw_transfers: 'Трансферы тура',
   insider: 'Syndicate Insider',
+  gw_hauls: '10+ очков',
 };
 
 export const n = (v: unknown) => (typeof v === 'number' ? v : Number(v));
@@ -170,6 +171,19 @@ export function shareText(item: FeedItem): { title: string; description: string 
         ),
       };
     }
+    case 'gw_hauls': {
+      const rows = haulRows(p.players);
+      const live = s(p.status) === 'live';
+      return {
+        title: rows[0]
+          ? `${live ? 'Live · ' : ''}10+ очков в GW${post.gw}: ${rows[0].name} — ${rows[0].points}`
+          : `10+ очков в GW${post.gw}`,
+        description: join(
+          rows.length > 1 ? `${rows.slice(0, 6).map((r) => `${r.name} ${r.points}`).join(', ')}.` : '',
+          body,
+        ),
+      };
+    }
     case 'gw_transfers': {
       const best = transferMove(p.best), worst = transferMove(p.worst);
       return {
@@ -249,4 +263,52 @@ export function transferMove(v: unknown): TransferMove | null {
     out: s(o.out), outPoints: n(o.out_points) || 0, in: s(o.in), inPoints: n(o.in_points) || 0,
     gain: n(o.gain) || 0, chip: s(o.chip), hit: n(o.hit) || 0,
   };
+}
+
+/** Строка live-таблицы «10+ очков» (payload.players поста gw_hauls). */
+export interface HaulRow {
+  id: number;
+  name: string;
+  team: string;
+  pos: string;
+  points: number;
+  goals: number;
+  assists: number;
+  cleanSheet: boolean;
+  saves: number;
+  bonus: number;
+  owners: number;
+  captains: number;
+}
+
+export function haulRows(v: unknown): HaulRow[] {
+  if (!Array.isArray(v)) return [];
+  return v
+    .filter((x): x is Record<string, unknown> => !!x && typeof x === 'object')
+    .map((o) => ({
+      id: n(o.id),
+      name: s(o.name),
+      team: s(o.team),
+      pos: s(o.pos),
+      points: n(o.points) || 0,
+      goals: n(o.goals) || 0,
+      assists: n(o.assists) || 0,
+      cleanSheet: o.clean_sheet === true,
+      saves: n(o.saves) || 0,
+      bonus: n(o.bonus) || 0,
+      owners: n(o.owners) || 0,
+      captains: n(o.captains) || 0,
+    }))
+    .filter((r) => Number.isFinite(r.id) && r.name);
+}
+
+/** «2 гола · 1 пас · сухой матч · бонус 3» — за что очки. */
+export function haulLine(r: HaulRow): string {
+  const parts: string[] = [];
+  if (r.goals) parts.push(`${r.goals} ${plural(r.goals, 'гол', 'гола', 'голов')}`);
+  if (r.assists) parts.push(`${r.assists} ${plural(r.assists, 'пас', 'паса', 'пасов')}`);
+  if (r.cleanSheet && (r.pos === 'ВРТ' || r.pos === 'ЗАЩ' || r.pos === 'ПЗ')) parts.push('сухой матч');
+  if (r.saves >= 3) parts.push(`${r.saves} ${plural(r.saves, 'сейв', 'сейва', 'сейвов')}`);
+  if (r.bonus) parts.push(`бонус ${r.bonus}`);
+  return parts.join(' · ');
 }
