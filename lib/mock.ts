@@ -438,6 +438,22 @@ function build(now: number): Db {
         hoursAgo: 14,
       });
       post({
+        id: `mock-hauls-${gw}`, gw, kind: 'gw_hauls', title: `10+ очков в GW${gw}`,
+        body: `За тур 10+ очков набрали 4 игрока. Лучший — Haaland (MCI): 17, он в составе у 151 из ${managers.length}.`,
+        payload: {
+          status: MOCK_LIVE_STATUS, updated_at: new Date(now - 2.5 * HOUR).toISOString(), threshold: 10,
+          managers_total: managers.length, fixtures_total: 10, fixtures_done: 10, fixtures_playing: 0, days_done: 3,
+          players: [
+            { id: 401, name: 'Haaland', team: 'MCI', pos: 'НАП', points: 17, minutes: 90, goals: 3, assists: 0, clean_sheet: false, saves: 0, bonus: 3, owners: 151, captains: 118 },
+            { id: 328, name: 'M.Salah', team: 'LIV', pos: 'ПЗ', points: 13, minutes: 90, goals: 1, assists: 2, clean_sheet: false, saves: 0, bonus: 2, owners: 97, captains: 31 },
+            { id: 16, name: 'Gabriel', team: 'ARS', pos: 'ЗАЩ', points: 12, minutes: 90, goals: 1, assists: 0, clean_sheet: true, saves: 0, bonus: 2, owners: 64, captains: 0 },
+            { id: 220, name: 'Mbeumo', team: 'MUN', pos: 'ПЗ', points: 10, minutes: 84, goals: 1, assists: 1, clean_sheet: false, saves: 0, bonus: 0, owners: 0, captains: 0 },
+          ],
+          bumped: [16, 220, 328, 401],
+        },
+        hoursAgo: 13.5,
+      });
+      post({
         id: 'mock-squid-13', gw, kind: 'squid_update', title: 'Игра в кальмара',
         body: `В GW${gw} выбыли 9: набрали меньше среднего среди живых (61.2).`,
         payload: { cycle: 3, alive: aliveIds.length, total: managers.length, bank: 7_500, dead: 9, avg: 61.2, alive_ids: aliveIds },

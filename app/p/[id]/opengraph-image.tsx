@@ -4,7 +4,7 @@ import { ImageResponse } from 'next/og';
 import { getPost, type FeedItem } from '@/lib/data';
 import { avatarColor, fmtDeadline, fmtDec, fmtInt, fmtTenge, initialsOf } from '@/lib/format';
 import { leagueColor } from '@/lib/leagueColors';
-import { KIND_TAG, clip, leagueName, n, postImages, pressHighlight, s, sideOf, signed, transferMove, type Side } from '@/lib/postShare';
+import { KIND_TAG, clip, haulRows, leagueName, n, postImages, pressHighlight, s, sideOf, signed, transferMove, type Side } from '@/lib/postShare';
 import type { Manager } from '@/lib/types';
 
 // Картинка-превью поста для Telegram/WhatsApp (og:image), 1200×630 в стиле ленты:
@@ -190,6 +190,27 @@ function Body({ item, image, more }: { item: FeedItem; image: string | null; mor
               <Fact label="Средний" value={fmtDec(p.avg as number)} />
             </div>
           )}
+        </div>
+      );
+    }
+    case 'gw_hauls': {
+      const rows = haulRows(p.players).slice(0, 4);
+      const live = s(p.status) === 'live';
+      return (
+        <div style={{ display: 'flex', flexDirection: 'column' }}>
+          <Kicker text={`GW${post.gw} · 10+ очков · ${live ? 'live' : 'тур сыгран'}`} color={live ? C.red : C.accent} />
+          <div style={{ display: 'flex', flexDirection: 'column', marginTop: 16 }}>
+            {rows.map((r, i) => (
+              <div key={i} style={{
+                display: 'flex', alignItems: 'center', background: C.card, borderRadius: 18, padding: '10px 24px',
+                marginTop: i ? 10 : 0, fontSize: 30,
+              }}>
+                <div style={{ display: 'flex', width: 90, fontFamily: 'Unbounded', fontSize: 38, color: i ? C.text : C.accent }}>{String(r.points)}</div>
+                <div style={{ display: 'flex', flex: 1 }}>{clip(`${r.name}${r.team ? ` · ${r.team}` : ''}`, 28)}</div>
+                <div style={{ display: 'flex', fontSize: 24, color: C.muted }}>{r.owners ? `у ${fmtInt(r.owners)}` : 'никто не взял'}</div>
+              </div>
+            ))}
+          </div>
         </div>
       );
     }

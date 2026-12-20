@@ -13,7 +13,7 @@ import { ShareButton } from './ShareButton';
 import { LikeButton } from './LikeButton';
 import { PostActions } from './PostActions';
 import { ModerationBar } from './ModerationBar';
-import { shareText, signed, transferMove, type TransferMove } from '@/lib/postShare';
+import { haulLine, haulRows, shareText, signed, transferMove, type TransferMove } from '@/lib/postShare';
 
 /** Сторона матча в анонсе: { entry_id, team, manager, position, h2h_points, form }. */
 interface PreviewSide {
@@ -284,6 +284,62 @@ export function FeedCard({ item, now }: { item: FeedItem; now: number }) {
                   : <div key={i} className="hot-row">{row}</div>;
               })}
             </div>
+          )}
+        </div>
+        {post.body && <p className="card-body">{post.body}</p>}
+        <Actions item={item} />
+      </article>
+    );
+  }
+
+  // --- Live-таблица тура: футболисты с 10+ очками, cron обновляет её вместе с live-постом ----
+  if (post.kind === 'gw_hauls') {
+    const status = s(p.status) || 'live';
+    const live = status === 'live';
+    const rows = haulRows(p.players);
+    const total = n(p.managers_total) || 0;
+    const done = n(p.fixtures_done) || 0, all = n(p.fixtures_total) || 0;
+    const updated = s(p.updated_at) || post.published_at;
+    const label = live ? 'LIVE' : status === 'final' ? 'ТУР ЗАВЕРШЁН' : 'ВСЕ МАТЧИ СЫГРАНЫ';
+    return (
+      <article className="card">
+        <SyndicateHead title="Синдикат" sub={`${live ? 'live' : 'автопост'} · обновлено ${timeAgo(updated, now)}`} />
+        <div className="panel">
+          <div className="live-head">
+            <div className="kicker">
+              {live && <span className="live-dot" aria-hidden />}GW{post.gw} · 10+ ОЧКОВ · {label}
+            </div>
+            {all > 0 && <span className="meta">{done} из {all} {plural(all, 'матча', 'матчей', 'матчей')}</span>}
+          </div>
+          {rows.length > 0 ? (
+            <ol className="haul-table" aria-label="Игроки с 10+ очками">
+              <li className="haul-head meta" aria-hidden>
+                <span>Очки</span><span>Игрок</span><span>В составе</span>
+              </li>
+              {rows.map((r) => {
+                const why = haulLine(r);
+                return (
+                  <li key={r.id} className="haul-row">
+                    <span className="haul-pts">{r.points}</span>
+                    <span className="live-who">
+                      <span className="person-name">{r.name}</span>
+                      <span className="meta">{[r.team, r.pos].filter(Boolean).join(' · ')}{why ? ` · ${why}` : ''}</span>
+                    </span>
+                    <span className="haul-own">
+                      <span className={r.owners ? '' : 'meta'}>{r.owners ? fmtInt(r.owners) : '—'}</span>
+                      {r.captains > 0 && <span className="meta">C {fmtInt(r.captains)}</span>}
+                    </span>
+                  </li>
+                );
+              })}
+            </ol>
+          ) : (
+            <p className="meta">Пока никто не набрал 10+ очков.</p>
+          )}
+          {rows.length > 0 && (
+            <p className="meta haul-note">
+              «В составе» — у скольких менеджеров синдиката{total ? ` из ${fmtInt(total)}` : ''} игрок в стартовом составе, C — капитан.
+            </p>
           )}
         </div>
         {post.body && <p className="card-body">{post.body}</p>}

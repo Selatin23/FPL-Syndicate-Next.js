@@ -95,6 +95,8 @@ def test_sync_writes_live_post(monkeypatch):
         **hist(e), "current": hist(e)["current"] + [{"event": live_gw, "points": 0, "event_transfers_cost": 4 * (e == 1001)}]})
     monkeypatch.setattr(fpl, "fixtures", lambda gw: FIXTURES)
     monkeypatch.setattr(fpl, "event_live", lambda gw: {1: 13, 2: 2, 3: 6})
+    monkeypatch.setattr(fpl, "event_live_stats", lambda gw: {
+        1: {"total_points": 13, "goals_scored": 2}, 2: {"total_points": 2}, 3: {"total_points": 6}})
     monkeypatch.setattr(fpl, "entry_picks", lambda e, gw: {
         "picks": [{"element": 1, "multiplier": 2 if e % 2 else 1}, {"element": 2, "multiplier": 1},
                   {"element": 3, "multiplier": 0}],
@@ -126,6 +128,12 @@ def test_sync_writes_live_post(monkeypatch):
     assert pl["top"][0]["points"] == 28
     derby_pts = {d["a"]["points"] for d in pl["derbies"]} | {d["b"]["points"] for d in pl["derbies"]}
     assert derby_pts <= {28, 15, 24} and 0 not in derby_pts
+    # Таблица 10+: только игрок 1, в стартовом составе у всех (составы взяты из live-шага)
+    hauls = [p for p in captured if p["kind"] == "gw_hauls"]
+    assert len(hauls) == 1
+    rows = hauls[0]["payload"]["players"]
+    assert [(r["id"], r["points"], r["goals"]) for r in rows] == [(1, 13, 2)]
+    assert rows[0]["owners"] == hauls[0]["payload"]["managers_total"] > 0
 
 
 def test_live_points_from_picks():

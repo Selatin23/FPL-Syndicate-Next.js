@@ -70,7 +70,7 @@ export const FEED_FILTERS: { id: FeedFilter; label: string; kinds?: FeedKind[] }
   { id: 'preview', label: 'Анонсы', kinds: ['gw_preview', 'derby'] },
   { id: 'insider', label: 'Insider', kinds: ['insider'] },
   { id: 'community', label: 'Посты менеджеров', kinds: ['manager_post'] },
-  { id: 'results', label: 'Итоги тура', kinds: ['gw_live', 'gw_summary', 'gw_transfers', 'h2h_rout', 'league_leader', 'journalist'] },
+  { id: 'results', label: 'Итоги тура', kinds: ['gw_live', 'gw_hauls', 'gw_summary', 'gw_transfers', 'h2h_rout', 'league_leader', 'journalist'] },
   { id: 'press', label: 'Пресс-конференции', kinds: ['press_conference'] },
   { id: 'squid', label: 'Кальмар', kinds: ['squid_update', 'squid_winner'] },
 ];
