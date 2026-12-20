@@ -80,6 +80,8 @@ def test_full_sync_dry_run(monkeypatch):
     for slug, n in (("a-1", 20), ("b-1", 18)):
         pos = sorted(r["league_position"] for r in captured["season_entries"] if r["league_slug"] == slug)
         assert pos == list(range(1, n + 1))
+        prev = sorted(r["prev_league_position"] for r in captured["season_entries"] if r["league_slug"] == slug)
+        assert prev == list(range(1, n + 1))  # место до тура — тоже полная таблица
 
     # Штраф за трансферы вычтен
     gw3 = next(r for r in captured["gw_scores"] if r["gw"] == 3)

@@ -188,6 +188,15 @@ function build(now: number): Db {
       const a = stat.get(x)!, b = stat.get(y)!;
       return b.h2h - a.h2h || b.total - a.total;
     });
+    // Таблица до текущего тура — для стрелок ▲▼
+    const lastGw = (id: number) => {
+      const res = results.get(`${id}:${CURRENT_GW}`);
+      return { h2h: res === 'W' ? 3 : res === 'D' ? 1 : 0, pts: pts.get(id)![CURRENT_GW - 1] };
+    };
+    const prevPos = new Map([...ids].sort((x, y) => {
+      const a = stat.get(x)!, b = stat.get(y)!, la = lastGw(x), lb = lastGw(y);
+      return (b.h2h - lb.h2h) - (a.h2h - la.h2h) || (b.total - lb.pts) - (a.total - la.pts);
+    }).map((id, i) => [id, i + 1]));
     const next = new Map<number, number>();
     for (const [a, b] of roundRobin(ids, CURRENT_GW + 1)) { next.set(a, b); next.set(b, a); }
     table.forEach((id, i) => {
@@ -196,7 +205,7 @@ function build(now: number): Db {
       const best = Math.max(...series);
       entries.push({
         season_id: SEASON, entry_id: id, league_slug: slug, league_position: i + 1,
-        h2h_points: s.h2h, wins: s.w, draws: s.d, losses: s.l, total_points: s.total,
+        prev_league_position: prevPos.get(id) ?? null, h2h_points: s.h2h, wins: s.w, draws: s.d, losses: s.l, total_points: s.total,
         syndicate_rank: null, overall_rank: 50_000 + Math.floor(r() * 4_000_000),
         team_value: Math.round((100 + r() * 4.5) * 10) / 10, form: s.res.slice(-5).join(''),
         next_opponent_entry_id: next.get(id) ?? null, best_gw: series.indexOf(best) + 1, best_gw_points: best,

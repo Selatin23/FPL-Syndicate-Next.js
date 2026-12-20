@@ -41,6 +41,7 @@ export interface SeasonEntry {
   entry_id: number;
   league_slug: string;
   league_position: number | null;
+  prev_league_position?: number | null; // место до текущего тура (стрелки ▲▼); нет миграции → undefined
   h2h_points: number;
   wins: number;
   draws: number;

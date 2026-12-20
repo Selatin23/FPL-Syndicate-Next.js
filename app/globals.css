@@ -242,7 +242,7 @@ a.badge:hover { color: var(--text); background: var(--line); }
 .tab:hover { color: var(--text); }
 .tab-on { color: var(--text); border-bottom-color: var(--accent); }
 .trow {
-  display: grid; grid-template-columns: 24px minmax(0, 1fr) 92px 34px 46px; align-items: center; gap: 8px;
+  display: grid; grid-template-columns: 30px minmax(0, 1fr) 92px 34px 46px; align-items: center; gap: 8px;
   padding: 8px 16px; min-height: 48px; color: var(--text);
 }
 a.trow:hover { background: var(--card); color: var(--text); }
@@ -250,6 +250,11 @@ a.trow:hover { background: var(--card); color: var(--text); }
 .trow-prize { background: var(--accent-soft); }
 .trow-pos { font-weight: 700; font-size: 14px; color: var(--muted); }
 .trow-prize .trow-pos { color: var(--accent); }
+.trow .trow-pos { display: flex; flex-direction: column; align-items: center; line-height: 1.1; }
+.pos-move { font-size: 9px; font-weight: 700; letter-spacing: -0.5px; white-space: nowrap; }
+.pos-up { color: var(--accent); }
+.pos-down { color: var(--red); }
+.legend .pos-move { font-size: 10px; margin-right: 2px; }
 .trow-who { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .trow-who .av { width: 32px; height: 32px; font-size: 11px; }
 .trow-names { min-width: 0; }

@@ -163,6 +163,9 @@ def _sync(cfg, db: Supabase, errors: list[str]) -> dict:
         return out
 
     standings = standings_at(current)
+    # Место до текущего тура — для стрелок ▲▼ в таблице лиги (по ходу тура двигаются live).
+    prev_pos = ({s.entry_id: s.position for table in standings_at(current - 1).values() for s in table}
+                if current > 1 else {})
     by_entry = {s.entry_id: (slug, s) for slug, table in standings.items() for s in table}
     syndicate_rank = {e: i for i, e in enumerate(sorted(ids, key=lambda e: (-totals[e], ids.index(e))), start=1)}
 
@@ -218,7 +221,8 @@ def _sync(cfg, db: Supabase, errors: list[str]) -> dict:
         bgw, bpts = best_gw(points, e)
         entry_rows.append({
             "season_id": season_id, "entry_id": e, "league_slug": slug,
-            "league_position": s.position, "h2h_points": s.h2h_points,
+            "league_position": s.position, "prev_league_position": prev_pos.get(e),
+            "h2h_points": s.h2h_points,
             "wins": s.wins, "draws": s.draws, "losses": s.losses,
             "total_points": totals[e], "syndicate_rank": syndicate_rank[e],
             "overall_rank": entries[e].get("summary_overall_rank"),
@@ -227,7 +231,15 @@ def _sync(cfg, db: Supabase, errors: list[str]) -> dict:
             "best_gw": bgw, "best_gw_points": bpts, "avg_points": average(points, e),
             "updated_at": _now(),
         })
-    db.upsert("season_entries", entry_rows, "season_id,entry_id")
+    try:
+        db.upsert("season_entries", entry_rows, "season_id,entry_id")
+    except SupabaseError as exc:
+        # Миграция со стрелками ещё не применена — пишем без прошлого места, синк не роняем.
+        if "prev_league_position" not in str(exc):
+            raise
+        errors.append("season_entries.prev_league_position: колонки нет, примените миграцию 20261220150000_league_moves.sql")
+        db.upsert("season_entries", [{k: v for k, v in r.items() if k != "prev_league_position"} for r in entry_rows],
+                  "season_id,entry_id")
     # Кого убрали из админ-таблицы — убираем из сезона
     db.delete("season_entries", {"season_id": f"eq.{season_id}", "entry_id": f"not.in.({','.join(map(str, ids))})"})
 
