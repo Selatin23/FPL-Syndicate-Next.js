@@ -80,7 +80,10 @@ export default async function LeaguePage({ params, searchParams }: Props) {
             const prize = entry.league_position !== null && entry.league_position <= 3;
             return (
               <Link key={entry.entry_id} href={`/managers/${entry.entry_id}`} className={`trow${prize ? ' trow-prize' : ''}`}>
-                <span className="trow-pos">{entry.league_position ?? '—'}</span>
+                <span className="trow-pos">
+                  {entry.league_position ?? '—'}
+                  <PosMove now={entry.league_position} prev={entry.prev_league_position} />
+                </span>
                 <span className="trow-who">
                   <Avatar manager={manager} size={32} />
                   <span className="trow-names">
@@ -96,6 +99,7 @@ export default async function LeaguePage({ params, searchParams }: Props) {
           })}
           <div className="legend">
             <span><span className="sw sw-accent" />Призовая зона</span>
+            <span><span className="pos-move pos-up">▲</span><span className="pos-move pos-down">▼</span>место за тур</span>
             <span>О — очки H2H, тотал — очки FPL</span>
           </div>
         </section>
@@ -126,5 +130,19 @@ export default async function LeaguePage({ params, searchParams }: Props) {
         </main>
       )}
     </>
+  );
+}
+
+/** Стрелка смены места за тур: ▲ поднялся, ▼ опустился, без изменений — ничего. */
+function PosMove({ now, prev }: { now: number | null; prev?: number | null }) {
+  if (now === null || prev === null || prev === undefined || now === prev) return null;
+  const up = now < prev;
+  const diff = Math.abs(prev - now);
+  return (
+    <span className={`pos-move ${up ? 'pos-up' : 'pos-down'}`}
+      title={`${up ? 'Поднялся' : 'Опустился'} на ${diff} (было ${prev}-е)`}
+      aria-label={`${up ? 'вверх' : 'вниз'} на ${diff}`}>
+      {up ? '▲' : '▼'}{diff > 1 ? diff : ''}
+    </span>
   );
 }
