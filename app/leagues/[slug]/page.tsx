@@ -99,7 +99,7 @@ export default async function LeaguePage({ params, searchParams }: Props) {
           })}
           <div className="legend">
             <span><span className="sw sw-accent" />Призовая зона</span>
-            <span><span className="pos-move pos-up">▲</span><span className="pos-move pos-down">▼</span>место за тур</span>
+            <span><span className="pos-move pos-up">▲+</span><span className="pos-move pos-down">▼−</span>место за тур</span>
             <span>О — очки H2H, тотал — очки FPL</span>
           </div>
         </section>
@@ -133,7 +133,7 @@ export default async function LeaguePage({ params, searchParams }: Props) {
   );
 }
 
-/** Стрелка смены места за тур: ▲ поднялся, ▼ опустился, без изменений — ничего. */
+/** Смена места за тур: ▲+N поднялся, ▼−N опустился, без изменений — ничего. */
 function PosMove({ now, prev }: { now: number | null; prev?: number | null }) {
   if (now === null || prev === null || prev === undefined || now === prev) return null;
   const up = now < prev;
@@ -142,7 +142,7 @@ function PosMove({ now, prev }: { now: number | null; prev?: number | null }) {
     <span className={`pos-move ${up ? 'pos-up' : 'pos-down'}`}
       title={`${up ? 'Поднялся' : 'Опустился'} на ${diff} (было ${prev}-е)`}
       aria-label={`${up ? 'вверх' : 'вниз'} на ${diff}`}>
-      {up ? '▲' : '▼'}{diff > 1 ? diff : ''}
+      {up ? `▲+${diff}` : `▼−${diff}`}
     </span>
   );
 }
