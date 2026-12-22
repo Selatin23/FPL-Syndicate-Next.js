@@ -148,8 +148,8 @@ export interface TitleRow {
   manager: Manager | null;
   /** Имя для показа: из профиля, а без профиля — из истории. */
   name: string;
-  /** Сколько всего титулов у этого менеджера. */
-  stars: number;
+  /** Все титулы этого менеджера. */
+  won: TitleCount;
 }
 
 export interface TitlesHistory {
@@ -169,23 +169,33 @@ const getTitles = cache(async (): Promise<SyndicateTitle[]> => {
   return optionalRows(src, { table: 'syndicate_titles', order: [['season_id', 'desc'], ['id', 'asc']] });
 });
 
+/** Сколько у менеджера титулов: лиги (звёзды) и остальные турниры (кубки) отдельно. */
+export interface TitleCount {
+  leagues: number;
+  cups: number;
+}
+
+const NO_TITLES: TitleCount = { leagues: 0, cups: 0 };
+
+export function countTitles(titles: SyndicateTitle[]): TitleCount {
+  const leagues = titles.filter((t) => t.kind === 'league').length;
+  return { leagues, cups: titles.length - leagues };
+}
+
+const getTitleCounts = cache(async (): Promise<Map<number | string, TitleCount>> => {
+  const byPerson = new Map<number | string, SyndicateTitle[]>();
+  for (const t of await getTitles()) byPerson.set(titleKey(t), [...(byPerson.get(titleKey(t)) ?? []), t]);
+  return new Map([...byPerson].map(([key, own]) => [key, countTitles(own)]));
+});
+
 async function titleRows(filter?: (t: SyndicateTitle) => boolean): Promise<TitleRow[]> {
-  const all = await getTitles();
-  const counts = new Map<number | string, number>();
-  for (const t of all) counts.set(titleKey(t), (counts.get(titleKey(t)) ?? 0) + 1);
+  const [all, counts] = await Promise.all([getTitles(), getTitleCounts()]);
   const shown = filter ? all.filter(filter) : all;
   const managers = await managersByIds(shown.map((t) => t.entry_id));
   return shown.map((title) => {
     const manager = title.entry_id === null ? null : managers.get(title.entry_id) ?? null;
-    return { title, manager, name: manager?.manager_name ?? title.manager_name, stars: counts.get(titleKey(title)) ?? 1 };
+    return { title, manager, name: manager?.manager_name ?? title.manager_name, won: counts.get(titleKey(title)) ?? NO_TITLES };
   });
-}
-
-/** Число титулов по id команды — для звёзд в таблице лиги. */
-async function getStars(): Promise<Map<number, number>> {
-  const out = new Map<number, number>();
-  for (const t of await getTitles()) if (t.entry_id !== null) out.set(t.entry_id, (out.get(t.entry_id) ?? 0) + 1);
-  return out;
 }
 
 export async function getTitlesHistory(): Promise<TitlesHistory> {
@@ -203,8 +213,9 @@ export async function getTitlesHistory(): Promise<TitlesHistory> {
       return { slug, name: own[0].title.competition_name, kind: own[0].title.kind, rows: own };
     });
   const people = new Map<number | string, TitleRow>();
-  for (const r of rows) if (r.stars > 1 && !people.has(titleKey(r.title))) people.set(titleKey(r.title), r);
-  return { competitions, most: [...people.values()].sort((a, b) => b.stars - a.stars) };
+  const total = (r: TitleRow) => r.won.leagues + r.won.cups;
+  for (const r of rows) if (total(r) > 1 && !people.has(titleKey(r.title))) people.set(titleKey(r.title), r);
+  return { competitions, most: [...people.values()].sort((a, b) => total(b) - total(a) || b.won.leagues - a.won.leagues) };
 }
 
 // ---------------------------------------------------------------------------
@@ -214,8 +225,8 @@ export async function getTitlesHistory(): Promise<TitlesHistory> {
 export interface TableRow {
   entry: SeasonEntry;
   manager: Manager;
-  /** Титулы за все сезоны: звёзды рядом с именем. */
-  stars: number;
+  /** Титулы за все сезоны: звёзды и кубки над эмблемой. */
+  won: TitleCount;
 }
 
 export interface MatchRow {
@@ -240,20 +251,20 @@ export async function getLeaguePage(slug: string): Promise<LeaguePage | null> {
   if (!ctx.season || !league) return null;
   const src = await getSource();
   const gw = ctx.currentGw?.gw ?? null;
-  const [entries, matches, posts, champions, stars] = await Promise.all([
+  const [entries, matches, posts, champions, won] = await Promise.all([
     src.rows({ table: 'season_entries', where: [['eq', 'season_id', ctx.season.id], ['eq', 'league_slug', slug]], order: [['league_position', 'asc']] }),
     gw === null ? Promise.resolve([] as H2HMatch[]) :
       src.rows({ table: 'h2h_matches', where: [['eq', 'season_id', ctx.season.id], ['eq', 'league_slug', slug], ['eq', 'gw', gw]] }),
     getFeed({ leagueSlug: slug, limit: 20 }),
     titleRows((t) => t.competition === slug),
-    getStars(),
+    getTitleCounts(),
   ]);
   const managers = await managersByIds(entries.map((e) => e.entry_id));
   return {
     league,
     table: entries.flatMap((entry) => {
       const manager = managers.get(entry.entry_id);
-      return manager ? [{ entry, manager, stars: stars.get(entry.entry_id) ?? 0 }] : [];
+      return manager ? [{ entry, manager, won: won.get(entry.entry_id) ?? NO_TITLES }] : [];
     }),
     matchesGw: gw,
     matches: matches.map((match) => ({ match, a: managers.get(match.entry_1), b: managers.get(match.entry_2) })),

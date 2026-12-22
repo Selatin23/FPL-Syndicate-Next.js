@@ -8,7 +8,7 @@ import { BackHeader, DemoBanner, EmptyState } from '@/components/Chrome';
 import { Avatar } from '@/components/Avatar';
 import { FeedCard } from '@/components/FeedCard';
 import { FormBadges } from '@/components/FormBadges';
-import { Stars, TitleList } from '@/components/Titles';
+import { Honours, TitleList } from '@/components/Titles';
 import { ShareButton } from '@/components/ShareButton';
 import { fmtDec, fmtInt, fmtTenge } from '@/lib/format';
 
@@ -78,7 +78,7 @@ export default async function LeaguePage({ params, searchParams }: Props) {
             <span>#</span><span>МЕНЕДЖЕР</span><span>ФОРМА</span><span className="r">О</span><span className="r">ТОТАЛ</span>
           </div>
           {table.length === 0 && <EmptyState>Таблица появится после первого тура.</EmptyState>}
-          {table.map(({ entry, manager, stars }) => {
+          {table.map(({ entry, manager, won }) => {
             const prize = entry.league_position !== null && entry.league_position <= 3;
             return (
               <Link key={entry.entry_id} href={`/managers/${entry.entry_id}`} className={`trow${prize ? ' trow-prize' : ''}`}>
@@ -87,8 +87,8 @@ export default async function LeaguePage({ params, searchParams }: Props) {
                   <PosMove now={entry.league_position} prev={entry.prev_league_position} />
                 </span>
                 <span className="trow-who">
-                  {/* Звёзды над эмблемой, как у клубов: в узкой строке рядом с именем нет места. */}
-                  <span className="crest"><Stars count={stars} size={10} /><Avatar manager={manager} size={32} /></span>
+                  {/* Звёзды и кубки над эмблемой, как у клубов: в узкой строке рядом с именем нет места. */}
+                  <span className="crest"><Honours won={won} size={10} /><Avatar manager={manager} size={32} /></span>
                   <span className="trow-names">
                     <span className="trow-name">{manager.manager_name}</span>
                     <span className="trow-team">{manager.team_name}</span>

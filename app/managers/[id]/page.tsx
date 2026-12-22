@@ -2,10 +2,10 @@ import { pageMeta } from '@/lib/seo';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
-import { getManagerPage, getSiteContext } from '@/lib/data';
+import { countTitles, getManagerPage, getSiteContext } from '@/lib/data';
 import { BackHeader, DemoBanner, EmptyState } from '@/components/Chrome';
 import { Avatar } from '@/components/Avatar';
-import { Stars } from '@/components/Titles';
+import { Honours, TitleIcon } from '@/components/Titles';
 import { ShareButton } from '@/components/ShareButton';
 import { CHIP_NAMES, fmtInt, fmtSeason, plural } from '@/lib/format';
 
@@ -53,7 +53,7 @@ export default async function ManagerPage({ params }: Props) {
           </div>
         </div>
         <div>
-          <h2 className="profile-name">{manager.manager_name} <Stars count={titles.length} size={18} /></h2>
+          <h2 className="profile-name">{manager.manager_name} <Honours won={countTitles(titles)} size={18} /></h2>
           {manager.bio && <p className="profile-bio">{manager.bio}</p>}
         </div>
         <div className="badges">
@@ -136,7 +136,7 @@ export default async function ManagerPage({ params }: Props) {
             <div className="ach">
               {titles.map((t) => (
                 <div key={`title-${t.id}`} className="ach-row">
-                  <span className="ach-title"><Stars count={1} label="" />{t.kind === 'league' ? `Чемпион лиги ${t.competition_name}` : `Обладатель ${CUP_GENITIVE[t.competition] ?? t.competition_name}`}</span>
+                  <span className="ach-title"><TitleIcon kind={t.kind} />{t.kind === 'league' ? `Чемпион лиги ${t.competition_name}` : `Обладатель ${CUP_GENITIVE[t.competition] ?? t.competition_name}`}</span>
                   <span className="meta">сезон {fmtSeason(t.season_id)}</span>
                 </div>
               ))}
