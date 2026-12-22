@@ -246,6 +246,28 @@ export interface PredictionRatingStart {
   note: string | null;
 }
 
+/** Титул: чемпион лиги или обладатель кубка (миграция 20261222160000_syndicate_titles.sql). */
+export interface SyndicateTitle {
+  id: number;
+  /** «2025-26», как в seasons.id. */
+  season_id: string;
+  /** slug лиги («a-1») или кубка («syndicate-cup»). */
+  competition: string;
+  competition_name: string;
+  kind: 'league' | 'cup';
+  /** Название команды в том сезоне. */
+  team_name: string;
+  manager_name: string;
+  /** null — победителя нет в текущем составе. */
+  entry_id: number | null;
+  points: number | null;
+  /** false — лига или сезон ещё уточняются. */
+  verified: boolean;
+  /** false — очки под вопросом, на сайте не показываем. */
+  points_verified: boolean;
+  note: string | null;
+}
+
 export interface Tables {
   seasons: Season;
   leagues: League;
@@ -265,6 +287,7 @@ export interface Tables {
   points_ledger: PointsEntry;
   points_totals: PointsTotals;
   prediction_rating_start: PredictionRatingStart;
+  syndicate_titles: SyndicateTitle;
 }
 
 export type TableName = keyof Tables;

@@ -8,7 +8,7 @@
 
 import type {
   Achievement, ChipUsed, CupEntry, FeedPost, Gameweek, GwScore, H2HMatch, League, Manager,
-  Db, PointsEntry, PointsTotals, PressConference, PressQuestion, Season, SeasonEntry, SquidCycle, SquidPlayer,
+  Db, PointsEntry, PointsTotals, PressConference, PressQuestion, Season, SeasonEntry, SquidCycle, SquidPlayer, SyndicateTitle,
 } from './types';
 import { initialsOf, plural } from './format';
 
@@ -264,10 +264,28 @@ function build(now: number): Db {
 
   // --- Достижения --------------------------------------------------------------
   const achievements: Achievement[] = [
-    { id: 1, season_id: '2025-26', entry_id: arman, kind: 'league_champion', title: 'Чемпион лиги B-1', detail: 'сезон 2025/26', gw: null, created_at: new Date(now - 200 * 24 * HOUR).toISOString() },
     { id: 2, season_id: SEASON, entry_id: arman, kind: 'squid_winner', title: 'Победитель «Кальмара», цикл №2', detail: 'банк 8 000 ₸', gw: 9, created_at: new Date(now - 30 * 24 * HOUR).toISOString() },
     { id: 3, season_id: SEASON, entry_id: arman, kind: 'best_gw', title: 'Лучший тур сезона', detail: '112 очков', gw: 13, created_at: new Date(now - 2 * HOUR).toISOString() },
   ];
+
+  // --- История победителей -------------------------------------------------------
+  const titles: SyndicateTitle[] = [];
+  const award = (season_id: string, competition: string, competition_name: string, kind: SyndicateTitle['kind'], who: number | string, points: number | null) => {
+    const m = typeof who === 'number' ? managers.find((x) => x.entry_id === who)! : null;
+    titles.push({ id: titles.length + 1, season_id, competition, competition_name, kind, points, note: null,
+      team_name: m?.team_name ?? 'Old Boys', manager_name: m?.manager_name ?? String(who), entry_id: m?.entry_id ?? null,
+      verified: true, points_verified: true });
+  };
+  const inLeague = (slug: string, i: number) => managers.filter((m) => leagueOf.get(m.entry_id) === slug)[i].entry_id;
+  award('2025-26', 'premier-league', 'Premier League', 'league', inLeague('premier-league', 0), 79);
+  award('2024-25', 'premier-league', 'Premier League', 'league', inLeague('premier-league', 1), 81);
+  award('2023-24', 'premier-league', 'Premier League', 'league', inLeague('premier-league', 0), 76);
+  award('2025-26', 'a-1', 'A-1', 'league', inLeague('premier-league', 2), 82);
+  award('2024-25', 'a-1', 'A-1', 'league', inLeague('a-1', 1), 78);
+  award('2025-26', 'b-1', 'B-1', 'league', arman, 85);
+  award('2025-26', 'champions-league', 'Champions League', 'cup', inLeague('premier-league', 0), null);
+  award('2024-25', 'champions-league', 'Champions League', 'cup', 'Ветеран Синдиката', null);
+  award('2025-26', 'syndicate-cup', 'Syndicate Cup', 'cup', inLeague('a-1', 1), null);
 
   // --- Пресс-конференции -------------------------------------------------------
   const conf = (id: string, gw: number, entry_id: number, reason: string, status: PressConference['status'], hoursAgo: number, deadlineIn: number): PressConference => ({
@@ -584,7 +602,7 @@ function build(now: number): Db {
     seasons, leagues: leagueRows, managers, season_entries: entries, gameweeks, gw_scores: scores,
     h2h_matches: matches, chips_used: chips, squid_cycles: squidCycles, squid_players: squidPlayers,
     cup_entries: cups, achievements, press_conferences: conferences, press_questions: questions, feed_posts: posts,
-    points_ledger: ledger, points_totals: [...totals.values()], prediction_rating_start: [],
+    points_ledger: ledger, points_totals: [...totals.values()], prediction_rating_start: [], syndicate_titles: titles,
   };
 }
 
