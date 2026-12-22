@@ -273,8 +273,7 @@ function build(now: number): Db {
   const award = (season_id: string, competition: string, competition_name: string, kind: SyndicateTitle['kind'], who: number | string, points: number | null) => {
     const m = typeof who === 'number' ? managers.find((x) => x.entry_id === who)! : null;
     titles.push({ id: titles.length + 1, season_id, competition, competition_name, kind, points, note: null,
-      team_name: m?.team_name ?? 'Old Boys', manager_name: m?.manager_name ?? String(who), entry_id: m?.entry_id ?? null,
-      verified: true, points_verified: true });
+      team_name: m?.team_name ?? 'Old Boys', manager_name: m?.manager_name ?? String(who), entry_id: m?.entry_id ?? null });
   };
   const inLeague = (slug: string, i: number) => managers.filter((m) => leagueOf.get(m.entry_id) === slug)[i].entry_id;
   award('2025-26', 'premier-league', 'Premier League', 'league', inLeague('premier-league', 0), 79);

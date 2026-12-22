@@ -52,8 +52,7 @@ export function TitleList({ rows }: { rows: TitleRow[] }) {
             lead={<span className="title-season">{fmtSeason(r.title.season_id)}</span>}
             side={(
               <span className="title-side">
-                {r.title.points !== null && r.title.points_verified && <><b>{r.title.points}</b> <span className="meta">очк.</span></>}
-                {!r.title.verified && <span className="title-check">уточняется</span>}
+                {r.title.points !== null && <><b>{r.title.points}</b> <span className="meta">очк.</span></>}
               </span>
             )} />
         </li>

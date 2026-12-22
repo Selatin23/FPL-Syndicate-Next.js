@@ -261,10 +261,6 @@ export interface SyndicateTitle {
   /** null — победителя нет в текущем составе. */
   entry_id: number | null;
   points: number | null;
-  /** false — лига или сезон ещё уточняются. */
-  verified: boolean;
-  /** false — очки под вопросом, на сайте не показываем. */
-  points_verified: boolean;
   note: string | null;
 }
 

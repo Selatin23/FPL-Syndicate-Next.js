@@ -137,7 +137,7 @@ export default async function ManagerPage({ params }: Props) {
               {titles.map((t) => (
                 <div key={`title-${t.id}`} className="ach-row">
                   <span className="ach-title"><Stars count={1} label="" />{t.kind === 'league' ? `Чемпион лиги ${t.competition_name}` : `Обладатель ${CUP_GENITIVE[t.competition] ?? t.competition_name}`}</span>
-                  <span className="meta">сезон {fmtSeason(t.season_id)}{t.verified ? '' : ' · уточняется'}</span>
+                  <span className="meta">сезон {fmtSeason(t.season_id)}</span>
                 </div>
               ))}
               {achievements.map((a) => (
