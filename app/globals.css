@@ -705,3 +705,25 @@ select.input { appearance: none; background-image: linear-gradient(45deg, transp
 .fdr-3 { background: #e7e7e7; color: #0b0d12; }
 .fdr-4 { background: #ff1751; color: #fff; }
 .fdr-5 { background: #80072d; color: #fff; }
+
+/* --- История победителей ---------------------------------------------------- */
+.cards-top { padding-top: 12px; }
+.stars { display: inline-flex; gap: 1px; flex: none; vertical-align: -1px; }
+.stars svg { fill: #FFD54A; filter: drop-shadow(0 0 3px rgba(255, 213, 74, .45)); }
+.trow-name-line { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.titles { list-style: none; margin: 0; padding: 0; }
+.titles li + li { border-top: 1px solid var(--line); }
+.title-row { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 8px 0; color: var(--text); }
+.title-row:hover { color: var(--text); }
+.title-season { width: 54px; flex: none; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.title-who { flex: 1; min-width: 0; }
+.title-side { flex: none; text-align: right; font-size: 15px; }
+.title-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.title-head .h { margin: 0; flex: 1; }
+.title-mark {
+  width: 32px; height: 32px; border-radius: 50%; flex: none; display: flex; align-items: center; justify-content: center;
+  color: var(--bg); background: var(--ring, #FFD54A);
+}
+.ach-title { display: inline-flex; align-items: center; gap: 6px; }
+.crest { position: relative; display: inline-flex; flex: none; }
+.crest .stars { position: absolute; z-index: 1; top: -8px; left: 50%; transform: translateX(-50%); }

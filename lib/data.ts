@@ -3,7 +3,7 @@ import { cache } from 'react';
 import { getSource, type DemoReason } from './source';
 import type {
   Achievement, ChipUsed, CupEntry, FeedKind, FeedPost, Gameweek, GwScore, H2HMatch, League, Manager,
-  PointsTotals, PressConference, PressQuestion, Season, SeasonEntry, SquidCycle,
+  PointsTotals, PressConference, PressQuestion, Season, SeasonEntry, SquidCycle, SyndicateTitle,
 } from './types';
 import type { Query, Source } from './source';
 import type { PrematchInput } from './prematch';
@@ -139,12 +139,83 @@ export async function getFeed(opts: { filter?: FeedFilter; leagueSlug?: string; 
 }
 
 // ---------------------------------------------------------------------------
+// История победителей: чемпионы лиг и обладатели кубков
+// ---------------------------------------------------------------------------
+
+export interface TitleRow {
+  title: SyndicateTitle;
+  /** Профиль победителя; null — его нет в текущем составе. */
+  manager: Manager | null;
+  /** Имя для показа: из профиля, а без профиля — из истории. */
+  name: string;
+  /** Сколько всего титулов у этого менеджера. */
+  stars: number;
+}
+
+export interface TitlesHistory {
+  /** Лиги по уровню, затем кубки; внутри — от нового сезона к старому. */
+  competitions: { slug: string; name: string; kind: SyndicateTitle['kind']; rows: TitleRow[] }[];
+  /** Менеджеры с двумя титулами и больше. */
+  most: TitleRow[];
+}
+
+const CUP_ORDER = ['champions-league', 'conference-league', 'syndicate-cup'];
+
+/** Один человек — один ключ: id команды, а для ушедших из синдиката — имя. */
+const titleKey = (t: SyndicateTitle) => t.entry_id ?? t.manager_name.trim().toLowerCase();
+
+const getTitles = cache(async (): Promise<SyndicateTitle[]> => {
+  const src = await getSource();
+  return optionalRows(src, { table: 'syndicate_titles', order: [['season_id', 'desc'], ['id', 'asc']] });
+});
+
+async function titleRows(filter?: (t: SyndicateTitle) => boolean): Promise<TitleRow[]> {
+  const all = await getTitles();
+  const counts = new Map<number | string, number>();
+  for (const t of all) counts.set(titleKey(t), (counts.get(titleKey(t)) ?? 0) + 1);
+  const shown = filter ? all.filter(filter) : all;
+  const managers = await managersByIds(shown.map((t) => t.entry_id));
+  return shown.map((title) => {
+    const manager = title.entry_id === null ? null : managers.get(title.entry_id) ?? null;
+    return { title, manager, name: manager?.manager_name ?? title.manager_name, stars: counts.get(titleKey(title)) ?? 1 };
+  });
+}
+
+/** Число титулов по id команды — для звёзд в таблице лиги. */
+async function getStars(): Promise<Map<number, number>> {
+  const out = new Map<number, number>();
+  for (const t of await getTitles()) if (t.entry_id !== null) out.set(t.entry_id, (out.get(t.entry_id) ?? 0) + 1);
+  return out;
+}
+
+export async function getTitlesHistory(): Promise<TitlesHistory> {
+  const [ctx, rows] = await Promise.all([getSiteContext(), titleRows()]);
+  const rank = (slug: string) => {
+    const league = ctx.leagues.findIndex((l) => l.slug === slug);
+    if (league >= 0) return league;
+    const cup = CUP_ORDER.indexOf(slug);
+    return 100 + (cup >= 0 ? cup : CUP_ORDER.length);
+  };
+  const competitions = [...new Set(rows.map((r) => r.title.competition))]
+    .sort((a, b) => rank(a) - rank(b))
+    .map((slug) => {
+      const own = rows.filter((r) => r.title.competition === slug);
+      return { slug, name: own[0].title.competition_name, kind: own[0].title.kind, rows: own };
+    });
+  const people = new Map<number | string, TitleRow>();
+  for (const r of rows) if (r.stars > 1 && !people.has(titleKey(r.title))) people.set(titleKey(r.title), r);
+  return { competitions, most: [...people.values()].sort((a, b) => b.stars - a.stars) };
+}
+
+// ---------------------------------------------------------------------------
 // Лига
 // ---------------------------------------------------------------------------
 
 export interface TableRow {
   entry: SeasonEntry;
   manager: Manager;
+  /** Титулы за все сезоны: звёзды рядом с именем. */
+  stars: number;
 }
 
 export interface MatchRow {
@@ -159,6 +230,8 @@ export interface LeaguePage {
   matchesGw: number | null;
   matches: MatchRow[];
   posts: FeedItem[];
+  /** Чемпионы лиги прошлых сезонов, от нового к старому. */
+  champions: TitleRow[];
 }
 
 export async function getLeaguePage(slug: string): Promise<LeaguePage | null> {
@@ -167,22 +240,25 @@ export async function getLeaguePage(slug: string): Promise<LeaguePage | null> {
   if (!ctx.season || !league) return null;
   const src = await getSource();
   const gw = ctx.currentGw?.gw ?? null;
-  const [entries, matches, posts] = await Promise.all([
+  const [entries, matches, posts, champions, stars] = await Promise.all([
     src.rows({ table: 'season_entries', where: [['eq', 'season_id', ctx.season.id], ['eq', 'league_slug', slug]], order: [['league_position', 'asc']] }),
     gw === null ? Promise.resolve([] as H2HMatch[]) :
       src.rows({ table: 'h2h_matches', where: [['eq', 'season_id', ctx.season.id], ['eq', 'league_slug', slug], ['eq', 'gw', gw]] }),
     getFeed({ leagueSlug: slug, limit: 20 }),
+    titleRows((t) => t.competition === slug),
+    getStars(),
   ]);
   const managers = await managersByIds(entries.map((e) => e.entry_id));
   return {
     league,
     table: entries.flatMap((entry) => {
       const manager = managers.get(entry.entry_id);
-      return manager ? [{ entry, manager }] : [];
+      return manager ? [{ entry, manager, stars: stars.get(entry.entry_id) ?? 0 }] : [];
     }),
     matchesGw: gw,
     matches: matches.map((match) => ({ match, a: managers.get(match.entry_1), b: managers.get(match.entry_2) })),
     posts,
+    champions,
   };
 }
 
@@ -247,7 +323,11 @@ export interface ManagerPage {
   nextOpponent: Manager | null;
   /** Виртуальные очки и прогнозы; null — очков ещё нет. */
   points: PointsTotals | null;
+  /** Титулы за все сезоны, от нового к старому. */
+  titles: SyndicateTitle[];
 }
+
+const TITLE_ACHIEVEMENTS = new Set(['league_champion', 'champions_winner', 'conference_winner']);
 
 export async function getManagerPage(entryId: number): Promise<ManagerPage | null> {
   const ctx = await getSiteContext();
@@ -255,7 +335,7 @@ export async function getManagerPage(entryId: number): Promise<ManagerPage | nul
   const [manager] = await src.rows({ table: 'managers', where: [['eq', 'entry_id', entryId]], limit: 1 });
   if (!manager || !ctx.season) return null;
   const sid = ctx.season.id;
-  const [entries, scores, chips, confs, achievements, cycles, cups, total, points] = await Promise.all([
+  const [entries, scores, chips, confs, achievements, cycles, cups, total, points, titles] = await Promise.all([
     src.rows({ table: 'season_entries', where: [['eq', 'season_id', sid], ['eq', 'entry_id', entryId]], limit: 1 }),
     src.rows({ table: 'gw_scores', where: [['eq', 'season_id', sid], ['eq', 'entry_id', entryId]], order: [['gw', 'desc']], limit: 8 }),
     src.rows({ table: 'chips_used', where: [['eq', 'season_id', sid], ['eq', 'entry_id', entryId]], order: [['gw', 'asc']] }),
@@ -265,6 +345,7 @@ export async function getManagerPage(entryId: number): Promise<ManagerPage | nul
     src.rows({ table: 'cup_entries', where: [['eq', 'season_id', sid], ['eq', 'entry_id', entryId]], limit: 1 }),
     Promise.resolve(ctx.leagues.reduce((s, l) => s + l.managers_count, 0)),
     optionalRows(src, { table: 'points_totals', where: [['eq', 'entry_id', entryId]], limit: 1 }),
+    getTitles(),
   ]);
   const entry = entries[0] ?? null;
   const cycle = cycles[0];
@@ -283,11 +364,14 @@ export async function getManagerPage(entryId: number): Promise<ManagerPage | nul
     recent: [...scores].reverse(),
     chips,
     conferences: confs.map((c) => conferences.get(c.id)!).filter(Boolean),
-    achievements,
+    // Титул из истории победителей важнее такой же записи cron: не показываем его дважды.
+    achievements: achievements.filter((a) => !(TITLE_ACHIEVEMENTS.has(a.kind)
+      && titles.some((t) => t.entry_id === entryId && t.season_id === a.season_id && t.kind === (a.kind === 'league_champion' ? 'league' : 'cup')))),
     squid,
     cup: cups[0] ?? null,
     nextOpponent: entry?.next_opponent_entry_id ? opponents.get(entry.next_opponent_entry_id) ?? null : null,
     points: points[0] ?? null,
+    titles: titles.filter((t) => t.entry_id === entryId),
   };
 }
 

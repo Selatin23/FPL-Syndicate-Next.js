@@ -8,12 +8,13 @@ import { BackHeader, DemoBanner, EmptyState } from '@/components/Chrome';
 import { Avatar } from '@/components/Avatar';
 import { FeedCard } from '@/components/FeedCard';
 import { FormBadges } from '@/components/FormBadges';
+import { Stars, TitleList } from '@/components/Titles';
 import { ShareButton } from '@/components/ShareButton';
 import { fmtDec, fmtInt, fmtTenge } from '@/lib/format';
 
 export const revalidate = 300;
 
-type Tab = 'table' | 'matches' | 'posts';
+type Tab = 'table' | 'matches' | 'posts' | 'champions';
 type Props = { params: Promise<{ slug: string }>; searchParams: Promise<{ tab?: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
@@ -26,16 +27,17 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function LeaguePage({ params, searchParams }: Props) {
   const [{ slug }, { tab: rawTab }] = await Promise.all([params, searchParams]);
-  const tab: Tab = rawTab === 'matches' || rawTab === 'posts' ? rawTab : 'table';
   const [ctx, page] = await Promise.all([getSiteContext(), getLeaguePage(slug)]);
   if (!page) notFound();
-  const { league, table, matches, matchesGw, posts } = page;
+  const { league, table, matches, matchesGw, posts, champions } = page;
+  const tab: Tab = rawTab === 'matches' || rawTab === 'posts' || (rawTab === 'champions' && champions.length > 0) ? rawTab : 'table';
   const now = Date.now();
   const prizes = [league.prize_1, league.prize_2, league.prize_3];
   const prizeText = prizes.every((p) => p)
     ? `Призы: ${fmtTenge(prizes[0])} за 1-е место, ${fmtTenge(prizes[1])} за 2-е, ${fmtTenge(prizes[2])} за 3-е.`
     : null;
   const tabs: [Tab, string][] = [['table', 'Таблица'], ['matches', matchesGw ? `Матчи GW${matchesGw}` : 'Матчи'], ['posts', 'Посты']];
+  if (champions.length > 0) tabs.push(['champions', 'Чемпионы']);
 
   return (
     <>
@@ -76,7 +78,7 @@ export default async function LeaguePage({ params, searchParams }: Props) {
             <span>#</span><span>МЕНЕДЖЕР</span><span>ФОРМА</span><span className="r">О</span><span className="r">ТОТАЛ</span>
           </div>
           {table.length === 0 && <EmptyState>Таблица появится после первого тура.</EmptyState>}
-          {table.map(({ entry, manager }) => {
+          {table.map(({ entry, manager, stars }) => {
             const prize = entry.league_position !== null && entry.league_position <= 3;
             return (
               <Link key={entry.entry_id} href={`/managers/${entry.entry_id}`} className={`trow${prize ? ' trow-prize' : ''}`}>
@@ -85,7 +87,8 @@ export default async function LeaguePage({ params, searchParams }: Props) {
                   <PosMove now={entry.league_position} prev={entry.prev_league_position} />
                 </span>
                 <span className="trow-who">
-                  <Avatar manager={manager} size={32} />
+                  {/* Звёзды над эмблемой, как у клубов: в узкой строке рядом с именем нет места. */}
+                  <span className="crest"><Stars count={stars} size={10} /><Avatar manager={manager} size={32} /></span>
                   <span className="trow-names">
                     <span className="trow-name">{manager.manager_name}</span>
                     <span className="trow-team">{manager.team_name}</span>
@@ -121,6 +124,15 @@ export default async function LeaguePage({ params, searchParams }: Props) {
             );
           })}
         </section>
+      )}
+
+      {tab === 'champions' && (
+        <main className="cards cards-top">
+          <section className="card card-pad" aria-label={`Чемпионы лиги ${league.name}`}>
+            <TitleList rows={champions} />
+          </section>
+          <Link href="/tournaments?tab=history" className="btn btn-secondary">Вся история победителей</Link>
+        </main>
       )}
 
       {tab === 'posts' && (

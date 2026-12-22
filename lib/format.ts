@@ -47,6 +47,9 @@ export function fmtDeadline(iso: string | null | undefined): string {
   return d.toLocaleString('ru-RU', { weekday: 'short', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Almaty' });
 }
 
+/** «2025-26» → «2025/26». */
+export const fmtSeason = (id: string) => id.replace('-', '/');
+
 export const ordinal = (n: number | null | undefined) => (n == null ? '—' : `${n}-е`);
 
 export const CHIP_NAMES: Record<string, string> = {

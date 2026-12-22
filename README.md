@@ -26,6 +26,7 @@ roster.csv (состав)                                                     �
 | `docs/data-model.md` | Какие таблицы питают какие экраны макета |
 | `app/`, `components/`, `lib/` | Сайт на Next.js (App Router): лента, лиги, профили, турниры |
 | `lib/source.ts` | Выбор источника: Supabase (anon, только SELECT) или демо-данные |
+| `components/Titles.tsx` | История победителей и звёзды за титулы (таблица `syndicate_titles`) |
 | `lib/mock.ts` | Демо-данные в формате таблиц Supabase |
 | `app/cabinet/`, `lib/cabinet/` | Личный кабинет: вход по PIN, серверные действия, данные FPL |
 

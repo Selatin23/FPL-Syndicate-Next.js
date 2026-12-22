@@ -5,8 +5,9 @@ import type { Metadata } from 'next';
 import { getManagerPage, getSiteContext } from '@/lib/data';
 import { BackHeader, DemoBanner, EmptyState } from '@/components/Chrome';
 import { Avatar } from '@/components/Avatar';
+import { Stars } from '@/components/Titles';
 import { ShareButton } from '@/components/ShareButton';
-import { CHIP_NAMES, fmtInt, plural } from '@/lib/format';
+import { CHIP_NAMES, fmtInt, fmtSeason, plural } from '@/lib/format';
 
 export const revalidate = 300;
 
@@ -34,7 +35,7 @@ export default async function ManagerPage({ params }: Props) {
   if (id === null) notFound();
   const [ctx, page] = await Promise.all([getSiteContext(), getManagerPage(id)]);
   if (!page) notFound();
-  const { manager, entry, league, recent, chips, conferences, achievements, squid, cup, nextOpponent, points } = page;
+  const { manager, entry, league, recent, chips, conferences, achievements, squid, cup, nextOpponent, points, titles } = page;
   const max = Math.max(1, ...recent.map((s) => s.points));
   const answeredQuestions = conferences.flatMap((c) => c.questions.filter((q) => q.answer).map((q) => ({ q, gw: c.conference.gw })));
 
@@ -52,7 +53,7 @@ export default async function ManagerPage({ params }: Props) {
           </div>
         </div>
         <div>
-          <h2 className="profile-name">{manager.manager_name}</h2>
+          <h2 className="profile-name">{manager.manager_name} <Stars count={titles.length} size={18} /></h2>
           {manager.bio && <p className="profile-bio">{manager.bio}</p>}
         </div>
         <div className="badges">
@@ -131,8 +132,14 @@ export default async function ManagerPage({ params }: Props) {
 
         <section className="card card-pad">
           <h2 className="h">Достижения</h2>
-          {achievements.length === 0 ? <EmptyState>Трофеи ещё впереди.</EmptyState> : (
+          {achievements.length + titles.length === 0 ? <EmptyState>Трофеи ещё впереди.</EmptyState> : (
             <div className="ach">
+              {titles.map((t) => (
+                <div key={`title-${t.id}`} className="ach-row">
+                  <span className="ach-title"><Stars count={1} label="" />{t.kind === 'league' ? `Чемпион лиги ${t.competition_name}` : `Обладатель ${CUP_GENITIVE[t.competition] ?? t.competition_name}`}</span>
+                  <span className="meta">сезон {fmtSeason(t.season_id)}</span>
+                </div>
+              ))}
               {achievements.map((a) => (
                 <div key={a.id} className="ach-row">
                   <span>{a.title}</span>
@@ -155,4 +162,10 @@ function cupLabel(competition: string, direction: string | null) {
   return 'Еврокубки · квал.';
 }
 
-const seasonLabel = (id: string) => `сезон ${id.replace('-', '/')}`;
+const CUP_GENITIVE: Record<string, string> = {
+  'champions-league': 'Лиги Чемпионов',
+  'conference-league': 'Лиги Конференций',
+  'syndicate-cup': 'Кубка синдиката',
+};
+
+const seasonLabel = (id: string) => `сезон ${fmtSeason(id)}`;
